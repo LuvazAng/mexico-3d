@@ -1,0 +1,1 @@
+Modelo aproximado. Planta: OpenStreetMap (ODbL). Los 15 m corresponden a la torre cilindrica segun Wikipedia; la altura del cuerpo (11 m), almenas, arcos, ventanas y colores son estimaciones, no mediciones.
