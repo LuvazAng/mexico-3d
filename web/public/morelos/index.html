@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Visor 3D abierto del estado de Morelos: edificios y calles de OpenStreetMap de 11 municipios completos, extruidos sobre relieve real.">
+    <meta name="description" content="Visor 3D abierto del estado de Morelos: edificios y calles de sus 36 municipios sobre relieve real.">
     <title>Morelos 3D · México 3D</title>
     <link rel="icon" href="../marca.svg">
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
@@ -76,38 +76,27 @@
   </head>
   <body>
     <div id="map"></div>
-    <div id="loading"><strong>Cargando Morelos en 3D…</strong><span id="loading-progress">0 / 22 capas</span></div>
+    <div id="loading"><strong>Cargando Morelos en 3D…</strong></div>
     <header>
       <a class="back" href="../#proyecto-morelos">&larr; México 3D</a>
-      <div class="title"><strong>Morelos, México</strong><span>11 municipios completos · visor 3D abierto</span></div>
+      <div class="title"><strong>Morelos, México</strong><span>36 municipios · visor 3D abierto</span></div>
     </header>
     <div id="legend">
       <h2>Atlas de Morelos</h2>
-      <p>Edificios y calles de OpenStreetMap extruidos sobre relieve real, para el territorio completo de 11 municipios.</p>
+      <p>Edificios y calles de los 36 municipios sobre relieve real. Acércate o elige un municipio para ver los edificios.</p>
       <ul class="key">
         <li><span class="swatch" style="background:#c99b5a"></span> Altura registrada en la fuente</li>
         <li><span class="swatch" style="background:#8f8578"></span> Altura estimada (planta única)</li>
       </ul>
       <ul id="munis"></ul>
-      <span class="source">Datos: &copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a> (ODbL) y <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> (incluye huellas de Microsoft y Google Open Buildings) · relieve: <a href="https://github.com/tilezen/joerd">Tilezen Joerd</a> (dominio público / CC-BY) · <a href="https://github.com/CoyStan/mexico-3d">código en GitHub</a></span>
+      <span class="source">Datos: &copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a> (ODbL) y <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> (incluye huellas de Microsoft y Google Open Buildings) · relieve: <a href="https://github.com/tilezen/joerd">Tilezen Joerd</a> (dominio público / CC-BY) · <a href="https://github.com/LuvazAng/mexico-3d">código en GitHub</a></span>
     </div>
     <div id="stats"></div>
     <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+    <script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
     <script>
-      const MUNIS = [
-        ['cuernavaca', 'Cuernavaca', -99.22656, 18.91972],
-        ['huitzilac', 'Huitzilac', -99.22563, 19.0809],
-        ['jiutepec', 'Jiutepec', -99.17295, 18.89312],
-        ['ocuituco', 'Ocuituco', -98.76335, 18.921],
-        ['tepalcingo', 'Tepalcingo', -98.84422, 18.55725],
-        ['tepoztlan', 'Tepoztlán', -99.09864, 18.97578],
-        ['tetecala', 'Tetecala', -99.39871, 18.72908],
-        ['tetela-del-volcan', 'Tetela del Volcán', -98.72792, 18.90502],
-        ['tlaltizapan-de-zapata', 'Tlaltizapán de Zapata', -99.15187, 18.71635],
-        ['xochitepec', 'Xochitepec', -99.24087, 18.78246],
-        ['yautepec', 'Yautepec', -99.03748, 18.89124],
-      ]
       const STATE_CENTER = [-99.05, 18.78]
+      maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile)
 
       const sources = {
         terrain: {
@@ -120,33 +109,25 @@
         { id: 'fondo', type: 'background', paint: { 'background-color': '#e7ddc8' } },
         { id: 'hillshade', type: 'hillshade', source: 'terrain', paint: { 'hillshade-exaggeration': .3 } },
       ]
-      for (const [slug] of MUNIS) {
-        sources['calles-' + slug] = { type: 'geojson', data: './' + slug + '/data/streets.geojson' }
-        sources['edificios-' + slug] = { type: 'geojson', data: './' + slug + '/data/buildings.geojson' }
-        layers.push(
-          {
-            id: 'pedestres-' + slug, type: 'line', source: 'calles-' + slug, filter: ['==', ['get', 'class'], 'pedestrian'],
-            paint: { 'line-color': '#cbb892', 'line-width': 2 },
+      sources.morelos = { type: 'vector', url: 'pmtiles://' + new URL('./morelos.pmtiles', location.href).href }
+      const calles = (id, classes, paint) => ({
+        id, type: 'line', source: 'morelos', 'source-layer': 'calles',
+        filter: ['in', ['get', 'class'], ['literal', classes]], paint,
+      })
+      layers.push(
+        calles('pedestres', ['pedestrian'], { 'line-color': '#cbb892', 'line-width': 2 }),
+        calles('calles-menores', ['residential', 'service'], { 'line-color': '#f4ede0', 'line-width': 2.2, 'line-opacity': .9 }),
+        calles('calles-mayores', ['primary', 'secondary', 'tertiary'], { 'line-color': '#fffaf0', 'line-width': 3.6, 'line-opacity': .95 }),
+        {
+          id: 'volumen', type: 'fill-extrusion', source: 'morelos', 'source-layer': 'edificios',
+          paint: {
+            'fill-extrusion-color': ['case', ['get', 'estimated'], '#8f8578', '#c99b5a'],
+            'fill-extrusion-height': ['get', 'height'],
+            'fill-extrusion-opacity': .92,
+            'fill-extrusion-vertical-gradient': true,
           },
-          {
-            id: 'calles-menores-' + slug, type: 'line', source: 'calles-' + slug, filter: ['in', ['get', 'class'], ['literal', ['residential', 'service']]],
-            paint: { 'line-color': '#f4ede0', 'line-width': 2.2, 'line-opacity': .9 },
-          },
-          {
-            id: 'calles-mayores-' + slug, type: 'line', source: 'calles-' + slug, filter: ['in', ['get', 'class'], ['literal', ['primary', 'secondary', 'tertiary']]],
-            paint: { 'line-color': '#fffaf0', 'line-width': 3.6, 'line-opacity': .95 },
-          },
-          {
-            id: 'volumen-' + slug, type: 'fill-extrusion', source: 'edificios-' + slug,
-            paint: {
-              'fill-extrusion-color': ['case', ['get', 'estimated'], '#8f8578', '#c99b5a'],
-              'fill-extrusion-height': ['get', 'height'],
-              'fill-extrusion-opacity': .92,
-              'fill-extrusion-vertical-gradient': true,
-            },
-          },
-        )
-      }
+        },
+      )
 
       const map = new maplibregl.Map({
         container: 'map',
@@ -156,48 +137,29 @@
       map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
       map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
 
-      const loading = document.querySelector('#loading')
-      const progressEl = document.querySelector('#loading-progress')
-      let loaded = 0
-      const total = MUNIS.length * 2
-      map.on('sourcedata', (e) => {
-        if (e.isSourceLoaded && e.sourceId && (e.sourceId.startsWith('calles-') || e.sourceId.startsWith('edificios-'))) {
-          loaded++
-          progressEl.textContent = Math.min(loaded, total) + ' / ' + total + ' capas'
-          if (loaded >= total) loading.classList.add('done')
-        }
-      })
+      map.once('idle', () => document.querySelector('#loading').classList.add('done'))
 
       const muniList = document.querySelector('#munis')
-      for (const [slug, name, lng, lat] of MUNIS) {
-        const li = document.createElement('li')
-        const btn = document.createElement('button')
-        btn.textContent = name
-        const n = document.createElement('span')
-        n.className = 'n'
-        btn.append(n)
-        btn.onclick = () => {
-          document.querySelectorAll('#munis button.active').forEach(b => b.classList.remove('active'))
-          btn.classList.add('active')
-          map.flyTo({ center: [lng, lat], zoom: 15.2, pitch: 55, bearing: -17, duration: 1400 })
-        }
-        li.append(btn)
-        muniList.append(li)
-        fetch('./' + slug + '/data/buildings.geojson').then(r => r.json()).then(fc => {
-          n.textContent = fc.features.length.toLocaleString('es-MX')
-        })
-      }
-
-      document.querySelector('#stats').innerHTML = '<strong>Cargando…</strong>'
-      Promise.all(MUNIS.map(([slug]) => fetch('./' + slug + '/data/buildings.geojson').then(r => r.json()))).then(all => {
-        let total = 0, verified = 0
-        for (const fc of all) {
-          total += fc.features.length
-          verified += fc.features.filter(f => !f.properties.estimated).length
+      fetch('./stats.json').then(r => r.json()).then(stats => {
+        for (const [name, lng, lat, count] of stats.municipios) {
+          const li = document.createElement('li')
+          const btn = document.createElement('button')
+          btn.textContent = name
+          const n = document.createElement('span')
+          n.className = 'n'
+          n.textContent = count.toLocaleString('es-MX')
+          btn.append(n)
+          btn.onclick = () => {
+            document.querySelectorAll('#munis button.active').forEach(b => b.classList.remove('active'))
+            btn.classList.add('active')
+            map.flyTo({ center: [lng, lat], zoom: 15.2, pitch: 55, bearing: -17, duration: 1400 })
+          }
+          li.append(btn)
+          muniList.append(li)
         }
         document.querySelector('#stats').innerHTML =
-          '<strong>' + total.toLocaleString('es-MX') + '</strong> edificios &middot; '
-          + MUNIS.length + ' municipios &middot; ' + verified + ' con altura verificada'
+          '<strong>' + stats.edificios.toLocaleString('es-MX') + '</strong> edificios &middot; '
+          + stats.municipios.length + ' municipios &middot; ' + stats.con_altura.toLocaleString('es-MX') + ' con altura registrada'
       })
     </script>
   </body>
