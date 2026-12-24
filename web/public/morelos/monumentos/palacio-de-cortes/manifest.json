@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "palacio-de-cortes",
+  "name": "Palacio de Cortés",
+  "city_id": "morelos",
+  "center": [
+    -99.233335,
+    18.921251
+  ],
+  "height_m": 15.0,
+  "height_source": "https://en.wikipedia.org/wiki/Palace_of_Cort%C3%A9s,_Cuernavaca",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "0": "piedra",
+    "1": "piedra-clara",
+    "2": "cubierta",
+    "3": "vano"
+  }
+}

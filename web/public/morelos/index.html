@@ -82,6 +82,8 @@
       #capas { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 10px; font-size: 12.5px }
       @media (max-width: 680px) { #search { top: 64px } }
       #legend ul#key { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 11.5px; line-height: 1.25 }
+      #modos { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; font-size: 12.5px }
+      #calle { font: inherit; font-weight: 750; color: #faf8f4; background: var(--wine); border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer }
     </style>
   </head>
   <body>
@@ -100,7 +102,12 @@
         <label><input type="checkbox" data-group="lugar" checked> Lugares</label>
         <label><input type="checkbox" data-group="volumen" checked> Edificios</label>
       </div>
+      <div id="modos">
+        <button type="button" id="calle">Modo calle</button>
+        <label><input type="checkbox" id="movimiento" checked> Autos en movimiento (simulados)</label>
+      </div>
       <ul class="key" id="key"></ul>
+      <p><small>Ambientación ilustrativa, no levantada en sitio: árboles, autos, agua animada, ventanas, techos, gradas, campanarios y cruces. El Palacio de Cortés es un modelo aproximado.</small></p>
       <ul id="munis"></ul>
       <span class="source">Datos: &copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a> (ODbL) y <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> (incluye huellas de Microsoft y Google Open Buildings) · relieve: <a href="https://github.com/tilezen/joerd">Tilezen Joerd</a> (dominio público / CC-BY) · <a href="https://github.com/LuvazAng/mexico-3d">código en GitHub</a></span>
     </div>
@@ -152,6 +159,21 @@
             'fill-extrusion-opacity': .93,
           },
         }),
+        tema('volumen-techo', 'fill-extrusion', 'edificios', {
+          minzoom: 14,
+          paint: {
+            'fill-extrusion-color': color(['step', ['get', 'height'], '#a5553d', 7, '#8d8a85']),
+            'fill-extrusion-base': ['get', 'height'],
+            'fill-extrusion-height': ['+', ['get', 'height'], .35],
+          },
+        }),
+        tema('volumen-detalle', 'fill-extrusion', 'detalle', {
+          paint: {
+            'fill-extrusion-color': ['match', ['get', 'tipo'], 'grada', '#cfc8bb', 'cancha', '#4f9a52', 'culto', '#8b5a9f', 'remate', '#a5553d', 'cruz', '#ffffff', '#999999'],
+            'fill-extrusion-base': ['get', 'base'],
+            'fill-extrusion-height': ['get', 'height'],
+          },
+        }),
         tema('lugar-punto', 'circle', 'lugares', { minzoom: 13, paint: { 'circle-radius': 4.5, 'circle-color': color('#555'), 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } }),
         tema('lugar-nombre', 'symbol', 'lugares', {
           minzoom: 14,
@@ -164,6 +186,39 @@
         container: 'map',
         center: STATE_CENTER, zoom: 9.6, pitch: 35, bearing: 0, maxPitch: 75,
         style: { version: 8, glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf', sources, terrain: { source: 'terrain', exaggeration: 1 }, layers },
+      })
+      // hand-modelled landmarks (spec/LANDMARK_SPEC.md)
+      const MONUMENTOS = ['palacio-de-cortes']
+      map.on('load', async () => {
+        const [THREE, { GLTFLoader }] = await Promise.all([
+          import('https://esm.sh/three@0.170.0'), import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
+        ])
+        for (const id of MONUMENTOS) {
+          const base = './monumentos/' + id + '/'
+          const info = await fetch(base + 'manifest.json').then(r => r.json())
+          const model = await new GLTFLoader().loadAsync(base + info.lod1)
+          const scene = new THREE.Scene(), camera = new THREE.Camera()
+          const sun = new THREE.DirectionalLight(0xffffff, 2)
+          sun.position.set(-1, 2, 1)
+          scene.add(model.scene, sun, new THREE.AmbientLight(0xffffff, 1.4))
+          let renderer
+          map.addLayer({
+            id: 'volumen-' + id, type: 'custom', renderingMode: '3d',
+            onAdd(m, gl) {
+              renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl })
+              renderer.autoClear = false
+            },
+            render(gl, args) {
+              if (map.getZoom() < 13) return
+              const at = maplibregl.MercatorCoordinate.fromLngLat(info.center, map.queryTerrainElevation(info.center) ?? 0)
+              const s = at.meterInMercatorCoordinateUnits()
+              camera.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix).multiply(
+                new THREE.Matrix4().makeTranslation(at.x, at.y, at.z).scale(new THREE.Vector3(s, -s, s)).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)))
+              renderer.resetState()
+              renderer.render(scene, camera)
+            },
+          })
+        }
       })
       map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
       map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
@@ -192,10 +247,10 @@
         popup.setLngLat(lngLat).setDOMContent(el).addTo(map)
       }
       map.on('click', e => {
-        const f = map.queryRenderedFeatures(e.point, { layers: ['lugar-punto', 'lugar-nombre', 'volumen', 'agua', 'verde'] })[0]
+        const f = map.queryRenderedFeatures(e.point, { layers: ['lugar-punto', 'lugar-nombre', 'volumen', 'volumen-muros', 'agua', 'verde'].filter(id => map.getLayer(id)) })[0]
         if (!f) return
         const p = f.properties, tipo = TIPOS[p.tipo]?.[0]
-        if (f.layer.id === 'volumen') ficha(e.lngLat, tipo ? 'Edificio · ' + tipo : 'Edificio', (p.estimated ? 'Altura estimada: ' : 'Altura registrada: ') + p.height + ' m')
+        if (f.layer.id.startsWith('volumen')) ficha(e.lngLat, tipo ? 'Edificio · ' + tipo : 'Edificio', (p.estimated ? 'Altura estimada: ' : 'Altura registrada: ') + p.height + ' m')
         else ficha(e.lngLat, p.nombre || tipo || 'Lugar', p.nombre ? tipo || '' : '')
       })
 
@@ -246,5 +301,6 @@
           + stats.municipios.length + ' municipios &middot; ' + stats.con_altura.toLocaleString('es-MX') + ' con altura registrada'
       })
     </script>
+    <script src="./inmersion.js"></script>
   </body>
 </html>
