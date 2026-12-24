@@ -4,13 +4,13 @@
   "state": "Morelos",
   "kind": "atlas",
   "center": [-99.2266, 18.9197],
-  "summary": "Visor abierto del territorio completo de 11 municipios de Morelos: edificios y calles de OpenStreetMap extruidos sobre relieve real, en un solo mapa 3D.",
-  "stats": {"edificios": 16986, "calles": 42483, "municipios": 11},
+  "summary": "Visor abierto de los 36 municipios de Morelos: edificios y calles de Overture Maps y OpenStreetMap sobre relieve real, en un solo mapa 3D.",
+  "stats": {"edificios": 1252683, "calles": 144196, "municipios": 36},
   "engine": "MapLibre GL",
   "live_url": "https://luvazang.github.io/mexico-3d/morelos/",
   "repo_url": "https://github.com/LuvazAng/mexico-3d/tree/main/web/public/morelos",
   "author": {"name": "Luis Vazquez", "handle": "@LuvazAng", "github": "https://github.com/LuvazAng"},
-  "data_sources": ["OSM", "Tilezen Joerd"],
-  "license": "Código MIT. Datos OSM bajo ODbL.",
+  "data_sources": ["OSM", "Overture Maps", "Tilezen Joerd"],
+  "license": "Código MIT. Datos OSM y Overture bajo ODbL; huellas de Google Open Buildings CC BY 4.0.",
   "status": "beta"
 }
