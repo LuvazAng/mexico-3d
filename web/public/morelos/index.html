@@ -72,6 +72,16 @@
         #legend { max-width: 220px; font-size: 12px }
         .title { display: none }
       }
+      #search { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 3; width: min(340px, 46vw) }
+      #search input { width: 100%; font: inherit; font-size: 14px; padding: 9px 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--paper) }
+      #results { margin: 6px 0 0; padding: 4px; list-style: none; background: var(--paper); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.25); max-height: 50vh; overflow-y: auto }
+      #results:empty { display: none }
+      #results button { all: unset; display: block; box-sizing: border-box; width: 100%; padding: 6px 10px; font-size: 13px; cursor: pointer; border-radius: 6px }
+      #results button:hover, #results button:focus { background: rgba(139,34,67,.1) }
+      #results small { display: block; color: #6b665c }
+      #capas { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 10px; font-size: 12.5px }
+      @media (max-width: 680px) { #search { top: 64px } }
+      #legend ul#key { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 11.5px; line-height: 1.25 }
     </style>
   </head>
   <body>
@@ -84,20 +94,32 @@
     <div id="legend">
       <h2>Atlas de Morelos</h2>
       <p>Edificios y calles de los 36 municipios sobre relieve real. Acércate o elige un municipio para ver los edificios.</p>
-      <ul class="key">
-        <li><span class="swatch" style="background:#c99b5a"></span> Altura registrada en la fuente</li>
-        <li><span class="swatch" style="background:#8f8578"></span> Altura estimada (planta única)</li>
-      </ul>
+      <div id="capas">
+        <label><input type="checkbox" data-group="verde" checked> Parques y bosques</label>
+        <label><input type="checkbox" data-group="agua" checked> Agua</label>
+        <label><input type="checkbox" data-group="lugar" checked> Lugares</label>
+        <label><input type="checkbox" data-group="volumen" checked> Edificios</label>
+      </div>
+      <ul class="key" id="key"></ul>
       <ul id="munis"></ul>
       <span class="source">Datos: &copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a> (ODbL) y <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> (incluye huellas de Microsoft y Google Open Buildings) · relieve: <a href="https://github.com/tilezen/joerd">Tilezen Joerd</a> (dominio público / CC-BY) · <a href="https://github.com/LuvazAng/mexico-3d">código en GitHub</a></span>
     </div>
     <div id="stats"></div>
+    <div id="search"><input type="search" placeholder="Buscar escuela, parque, iglesia…" aria-label="Buscar lugar"><ul id="results"></ul></div>
     <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
     <script>
       const STATE_CENTER = [-99.05, 18.78]
       maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile)
 
+      const TIPOS = {
+        escuela: ['Escuelas', '#4a78b5'], salud: ['Salud', '#c2474f'], culto: ['Templos', '#8b5a9f'],
+        gobierno: ['Gobierno', '#8b2243'], cultura: ['Cultura e historia', '#c98a1b'], mercado: ['Mercados', '#d9702e'],
+        comercio: ['Comercio', '#b98563'], transporte: ['Transporte', '#4f6d7a'], industria: ['Industria', '#6d6a75'],
+        verde: ['Parques y áreas verdes', '#9dbb74'], bosque: ['Bosque', '#86a86b'], deporte: ['Canchas', '#7fae7a'],
+        panteon: ['Panteones', '#a9b59a'], plaza: ['Plazas', '#d8c9a8'], agua: ['Agua', '#7fb4cf'], montana: ['Cerros y cuevas', '#7a6a52'],
+      }
+      const color = fallback => ['match', ['get', 'tipo'], ...Object.entries(TIPOS).flatMap(([k, v]) => [k, v[1]]), fallback]
       const sources = {
         terrain: {
           type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 15,
@@ -114,30 +136,92 @@
         id, type: 'line', source: 'morelos', 'source-layer': 'calles',
         filter: ['in', ['get', 'class'], ['literal', classes]], paint,
       })
+      const tema = (id, type, sourceLayer, extra) => ({ id, type, source: 'morelos', 'source-layer': sourceLayer, ...extra })
+      const agua = ['==', ['get', 'tipo'], 'agua']
       layers.push(
+        tema('verde', 'fill', 'areas', { filter: ['!', agua], paint: { 'fill-color': color('#c9c4a8'), 'fill-opacity': .55 } }),
+        tema('agua', 'fill', 'areas', { filter: agua, paint: { 'fill-color': TIPOS.agua[1] } }),
+        tema('agua-rios', 'line', 'rios', { paint: { 'line-color': TIPOS.agua[1], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .8, 16, 4] } }),
         calles('pedestres', ['pedestrian'], { 'line-color': '#cbb892', 'line-width': 2 }),
         calles('calles-menores', ['residential', 'service'], { 'line-color': '#f4ede0', 'line-width': 2.2, 'line-opacity': .9 }),
         calles('calles-mayores', ['primary', 'secondary', 'tertiary'], { 'line-color': '#fffaf0', 'line-width': 3.6, 'line-opacity': .95 }),
-        {
-          id: 'volumen', type: 'fill-extrusion', source: 'morelos', 'source-layer': 'edificios',
+        tema('volumen', 'fill-extrusion', 'edificios', {
           paint: {
-            'fill-extrusion-color': ['case', ['get', 'estimated'], '#8f8578', '#c99b5a'],
+            'fill-extrusion-color': color(['case', ['get', 'estimated'], ['step', ['get', 'height'], '#b9ab96', 7, '#a89a86'], '#d0a35f']),
             'fill-extrusion-height': ['get', 'height'],
-            'fill-extrusion-opacity': .92,
-            'fill-extrusion-vertical-gradient': true,
+            'fill-extrusion-opacity': .93,
           },
-        },
+        }),
+        tema('lugar-punto', 'circle', 'lugares', { minzoom: 13, paint: { 'circle-radius': 4.5, 'circle-color': color('#555'), 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } }),
+        tema('lugar-nombre', 'symbol', 'lugares', {
+          minzoom: 14,
+          layout: { 'text-field': ['get', 'nombre'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, .9], 'text-anchor': 'top', 'text-max-width': 9 },
+          paint: { 'text-color': '#1f2421', 'text-halo-color': '#faf8f4', 'text-halo-width': 1.6 },
+        }),
       )
 
       const map = new maplibregl.Map({
         container: 'map',
         center: STATE_CENTER, zoom: 9.6, pitch: 35, bearing: 0, maxPitch: 75,
-        style: { version: 8, sources, terrain: { source: 'terrain', exaggeration: 1 }, layers },
+        style: { version: 8, glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf', sources, terrain: { source: 'terrain', exaggeration: 1 }, layers },
       })
       map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
       map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
 
       map.once('idle', () => document.querySelector('#loading').classList.add('done'))
+
+      for (const [name, hex] of Object.values(TIPOS)) {
+        const li = document.createElement('li'), dot = document.createElement('span')
+        dot.className = 'swatch'
+        dot.style.background = hex
+        li.append(dot, name)
+        document.querySelector('#key').append(li)
+      }
+      for (const box of document.querySelectorAll('#capas input')) box.onchange = () => {
+        for (const { id } of map.getStyle().layers) {
+          if (id === box.dataset.group || id.startsWith(box.dataset.group + '-')) map.setLayoutProperty(id, 'visibility', box.checked ? 'visible' : 'none')
+        }
+      }
+
+      const popup = new maplibregl.Popup({ offset: 8 })
+      const ficha = (lngLat, title, detail) => {
+        const el = document.createElement('div'), b = document.createElement('strong'), s = document.createElement('div')
+        b.textContent = title
+        s.textContent = detail
+        el.append(b, s)
+        popup.setLngLat(lngLat).setDOMContent(el).addTo(map)
+      }
+      map.on('click', e => {
+        const f = map.queryRenderedFeatures(e.point, { layers: ['lugar-punto', 'lugar-nombre', 'volumen', 'agua', 'verde'] })[0]
+        if (!f) return
+        const p = f.properties, tipo = TIPOS[p.tipo]?.[0]
+        if (f.layer.id === 'volumen') ficha(e.lngLat, tipo ? 'Edificio · ' + tipo : 'Edificio', (p.estimated ? 'Altura estimada: ' : 'Altura registrada: ') + p.height + ' m')
+        else ficha(e.lngLat, p.nombre || tipo || 'Lugar', p.nombre ? tipo || '' : '')
+      })
+
+      const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+      const input = document.querySelector('#search input'), results = document.querySelector('#results')
+      let lugares
+      input.oninput = async () => {
+        lugares ??= fetch('./lugares.json').then(r => r.json()).then(all => all.map(l => [...l, plain(l[0])]))
+        const all = await lugares, q = plain(input.value.trim())
+        results.replaceChildren()
+        if (q.length < 3) return
+        for (const [name, tipo, lng, lat] of all.filter(l => l[4].includes(q)).slice(0, 12)) {
+          const li = document.createElement('li'), btn = document.createElement('button'), small = document.createElement('small')
+          btn.textContent = name
+          small.textContent = TIPOS[tipo]?.[0] ?? ''
+          btn.append(small)
+          btn.onclick = () => {
+            results.replaceChildren()
+            map.once('moveend', () => map.once('idle', () => { const at = map.project([lng, lat]), c = map.getContainer(); map.panBy([at.x - c.clientWidth / 2, at.y - c.clientHeight / 2], { duration: 500 }) }))
+            map.flyTo({ center: [lng, lat], zoom: 16.5, pitch: 55, duration: 1600 })
+            ficha([lng, lat], name, small.textContent)
+          }
+          li.append(btn)
+          results.append(li)
+        }
+      }
 
       const muniList = document.querySelector('#munis')
       fetch('./stats.json').then(r => r.json()).then(stats => {
