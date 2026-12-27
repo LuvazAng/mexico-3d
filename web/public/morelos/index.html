@@ -27,7 +27,25 @@
         padding: 14px 18px; background: linear-gradient(to bottom, rgba(31,36,33,.85), transparent);
         pointer-events: none;
       }
-      header a, header .back { pointer-events: auto }
+      header a, header .back, header .lang-switcher { pointer-events: auto }
+      .header-right { display: flex; align-items: center; gap: 12px; margin-right: 38px }
+      .lang-switcher {
+        display: inline-flex; align-items: center; gap: 2px;
+        background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.35); border-radius: 7px;
+        padding: 4px 5px; color: #faf8f4; font-size: 12px; font-weight: 700; line-height: 1;
+      }
+      .lang-switcher button {
+        all: unset; cursor: pointer; padding: 5px 6px; border-radius: 5px;
+        color: rgba(250,248,244,.84); letter-spacing: .2px; transition: background .15s, color .15s;
+      }
+      .lang-switcher button:hover, .lang-switcher button:focus-visible {
+        background: rgba(255,255,255,.16); color: #fff;
+      }
+      .lang-switcher button:focus-visible { outline: 2px solid #faf8f4; outline-offset: 1px }
+      .lang-switcher button.active {
+        background: rgba(250,248,244,.95); color: var(--wine); font-weight: 800;
+      }
+      .lang-switcher .sep { opacity: .45; user-select: none; font-size: 11px }
       .back {
         display: flex; align-items: center; gap: 8px; color: #faf8f4; font-weight: 750; font-size: 14px;
         background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.35); border-radius: 7px; padding: 9px 14px;
@@ -68,9 +86,13 @@
         background: var(--ink); color: #faf8f4; font-size: 14px; gap: 10px; flex-direction: column;
       }
       #loading.done { display: none }
+      @media (max-width: 1080px) {
+        .title { display: none }
+      }
       @media (max-width: 680px) {
         #legend { max-width: 220px; font-size: 12px }
-        .title { display: none }
+        .lang-switcher { font-size: 11.5px; padding: 3px 4px }
+        .lang-switcher button { padding: 4px 5px }
       }
       #search { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 3; width: min(340px, 46vw) }
       #search input { width: 100%; font: inherit; font-size: 14px; padding: 9px 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--paper) }
@@ -82,40 +104,55 @@
       #capas { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 10px; font-size: 12.5px }
       @media (max-width: 680px) { #search { top: 64px } }
       #legend ul#key { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 11.5px; line-height: 1.25 }
+      #legend ul#key li { min-width: 0 }
+      #legend ul#key li span:not(.swatch) { min-width: 0; overflow-wrap: anywhere }
       #modos { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; font-size: 12.5px }
       #calle { font: inherit; font-weight: 750; color: #faf8f4; background: var(--wine); border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer }
     </style>
   </head>
   <body>
     <div id="map"></div>
-    <div id="loading"><strong>Cargando Morelos en 3D…</strong></div>
+    <div id="loading"><strong data-i18n="loading">Cargando Morelos en 3D…</strong></div>
     <header>
       <a class="back" href="../#proyecto-morelos">&larr; México 3D</a>
-      <div class="title"><strong>Morelos, México</strong><span>36 municipios · visor 3D abierto</span></div>
+      <div class="header-right">
+        <nav class="lang-switcher" id="lang-switcher" aria-label="Idioma">
+          <button type="button" data-lang="es" title="Español" aria-pressed="true" class="active">ES</button>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <button type="button" data-lang="nhe" title="Nahuatl (Huasteca)" aria-pressed="false">NAH</button>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <button type="button" data-lang="en" title="English" aria-pressed="false">EN</button>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <button type="button" data-lang="pt" title="Português (Brasil)" aria-pressed="false">PT</button>
+        </nav>
+        <div class="title"><strong data-i18n="headerTitle">Morelos, México</strong><span data-i18n="headerSubtitle">36 municipios · visor 3D abierto</span></div>
+      </div>
     </header>
     <div id="legend">
-      <h2>Atlas de Morelos</h2>
-      <p>Edificios y calles de los 36 municipios sobre relieve real. Acércate o elige un municipio para ver los edificios.</p>
+      <h2 data-i18n="legendHeading">Atlas de Morelos</h2>
+      <p data-i18n="legendIntro">Edificios y calles de los 36 municipios sobre relieve real. Acércate o elige un municipio para ver los edificios.</p>
       <div id="capas">
-        <label><input type="checkbox" data-group="verde" checked> Parques y bosques</label>
-        <label><input type="checkbox" data-group="agua" checked> Agua</label>
-        <label><input type="checkbox" data-group="lugar" checked> Lugares</label>
-        <label><input type="checkbox" data-group="volumen" checked> Edificios</label>
+        <label><input type="checkbox" data-group="verde" checked> <span data-i18n="layerVerde">Parques y bosques</span></label>
+        <label><input type="checkbox" data-group="agua" checked> <span data-i18n="layerAgua">Agua</span></label>
+        <label><input type="checkbox" data-group="lugar" checked> <span data-i18n="layerLugar">Lugares</span></label>
+        <label><input type="checkbox" data-group="volumen" checked> <span data-i18n="layerVolumen">Edificios</span></label>
       </div>
       <div id="modos">
         <button type="button" id="calle">Modo calle</button>
-        <label><input type="checkbox" id="movimiento" checked> Autos en movimiento (simulados)</label>
+        <label><input type="checkbox" id="movimiento" checked> <span data-i18n="movingCars">Autos en movimiento (simulados)</span></label>
       </div>
       <ul class="key" id="key"></ul>
-      <p><small>Ambientación ilustrativa, no levantada en sitio: árboles, autos, agua animada, ventanas, techos, gradas, campanarios y cruces. El Palacio de Cortés es un modelo aproximado.</small></p>
+      <p><small data-i18n="disclaimer">Ambientación ilustrativa, no levantada en sitio: árboles, autos, agua animada, ventanas, techos, gradas, campanarios y cruces. El Palacio de Cortés es un modelo aproximado.</small></p>
       <ul id="munis"></ul>
       <span class="source">Datos: &copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a> (ODbL) y <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> (incluye huellas de Microsoft y Google Open Buildings) · relieve: <a href="https://github.com/tilezen/joerd">Tilezen Joerd</a> (dominio público / CC-BY) · <a href="https://github.com/LuvazAng/mexico-3d">código en GitHub</a></span>
     </div>
     <div id="stats"></div>
-    <div id="search"><input type="search" placeholder="Buscar escuela, parque, iglesia…" aria-label="Buscar lugar"><ul id="results"></ul></div>
+    <div id="search"><input type="search" placeholder="Buscar escuela, parque, iglesia…" aria-label="Buscar lugar" data-i18n-placeholder="searchPlaceholder" data-i18n-aria-label="searchAriaLabel"><ul id="results"></ul></div>
+    <script src="./i18n.js"></script>
     <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
     <script>
+      const i18n = window.morelosI18n
       const STATE_CENTER = [-99.05, 18.78]
       maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile)
 
@@ -225,11 +262,13 @@
 
       map.once('idle', () => document.querySelector('#loading').classList.add('done'))
 
-      for (const [name, hex] of Object.values(TIPOS)) {
-        const li = document.createElement('li'), dot = document.createElement('span')
+      for (const [key, [, hex]] of Object.entries(TIPOS)) {
+        const li = document.createElement('li'), dot = document.createElement('span'), label = document.createElement('span')
         dot.className = 'swatch'
         dot.style.background = hex
-        li.append(dot, name)
+        label.dataset.tipo = key
+        label.textContent = i18n.tipoLabel(key)
+        li.append(dot, label)
         document.querySelector('#key').append(li)
       }
       for (const box of document.querySelectorAll('#capas input')) box.onchange = () => {
@@ -239,6 +278,7 @@
       }
 
       const popup = new maplibregl.Popup({ offset: 8 })
+      let lastPopup = null
       const ficha = (lngLat, title, detail) => {
         const el = document.createElement('div'), b = document.createElement('strong'), s = document.createElement('div')
         b.textContent = title
@@ -246,12 +286,23 @@
         el.append(b, s)
         popup.setLngLat(lngLat).setDOMContent(el).addTo(map)
       }
+      const renderPopup = info => {
+        lastPopup = info
+        const tipo = i18n.tipoLabel(info.tipo)
+        if (info.kind === 'building') {
+          const title = tipo ? i18n.t('popupBuilding') + ' · ' + tipo : i18n.t('popupBuilding')
+          const detail = (info.estimated ? i18n.t('popupEstimatedHeight') : i18n.t('popupRecordedHeight')) + ' ' + info.height + ' m'
+          ficha(info.lngLat, title, detail)
+        } else {
+          ficha(info.lngLat, info.name || tipo || i18n.t('popupPlace'), info.name ? tipo || '' : '')
+        }
+      }
       map.on('click', e => {
         const f = map.queryRenderedFeatures(e.point, { layers: ['lugar-punto', 'lugar-nombre', 'volumen', 'volumen-muros', 'agua', 'verde'].filter(id => map.getLayer(id)) })[0]
         if (!f) return
-        const p = f.properties, tipo = TIPOS[p.tipo]?.[0]
-        if (f.layer.id.startsWith('volumen')) ficha(e.lngLat, tipo ? 'Edificio · ' + tipo : 'Edificio', (p.estimated ? 'Altura estimada: ' : 'Altura registrada: ') + p.height + ' m')
-        else ficha(e.lngLat, p.nombre || tipo || 'Lugar', p.nombre ? tipo || '' : '')
+        const p = f.properties
+        if (f.layer.id.startsWith('volumen')) renderPopup({ kind: 'building', lngLat: e.lngLat, tipo: p.tipo, estimated: Boolean(p.estimated), height: p.height })
+        else renderPopup({ kind: 'place', lngLat: e.lngLat, name: p.nombre, tipo: p.tipo })
       })
 
       const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -265,13 +316,14 @@
         for (const [name, tipo, lng, lat] of all.filter(l => l[4].includes(q)).slice(0, 12)) {
           const li = document.createElement('li'), btn = document.createElement('button'), small = document.createElement('small')
           btn.textContent = name
-          small.textContent = TIPOS[tipo]?.[0] ?? ''
+          small.dataset.tipo = tipo || ''
+          small.textContent = i18n.tipoLabel(tipo)
           btn.append(small)
           btn.onclick = () => {
             results.replaceChildren()
             map.once('moveend', () => map.once('idle', () => { const at = map.project([lng, lat]), c = map.getContainer(); map.panBy([at.x - c.clientWidth / 2, at.y - c.clientHeight / 2], { duration: 500 }) }))
             map.flyTo({ center: [lng, lat], zoom: 16.5, pitch: 55, duration: 1600 })
-            ficha([lng, lat], name, small.textContent)
+            renderPopup({ kind: 'place', lngLat: [lng, lat], name, tipo })
           }
           li.append(btn)
           results.append(li)
@@ -279,14 +331,31 @@
       }
 
       const muniList = document.querySelector('#munis')
+      let loadedStats = null
+      const renderStats = () => {
+        if (!loadedStats) return
+        const statsEl = document.querySelector('#stats')
+        const strong = document.createElement('strong')
+        strong.textContent = i18n.formatNumber(loadedStats.edificios)
+        statsEl.replaceChildren(
+          strong,
+          document.createTextNode(
+            ' ' + i18n.t('statsBuildings') + ' · '
+            + i18n.formatNumber(loadedStats.municipios.length) + ' ' + i18n.t('statsMunicipalities') + ' · '
+            + i18n.formatNumber(loadedStats.con_altura) + ' ' + i18n.t('statsWithHeight')
+          ),
+        )
+      }
       fetch('./stats.json').then(r => r.json()).then(stats => {
+        loadedStats = stats
         for (const [name, lng, lat, count] of stats.municipios) {
           const li = document.createElement('li')
           const btn = document.createElement('button')
           btn.textContent = name
           const n = document.createElement('span')
           n.className = 'n'
-          n.textContent = count.toLocaleString('es-MX')
+          n.dataset.count = String(count)
+          n.textContent = i18n.formatNumber(count)
           btn.append(n)
           btn.onclick = () => {
             document.querySelectorAll('#munis button.active').forEach(b => b.classList.remove('active'))
@@ -296,9 +365,21 @@
           li.append(btn)
           muniList.append(li)
         }
-        document.querySelector('#stats').innerHTML =
-          '<strong>' + stats.edificios.toLocaleString('es-MX') + '</strong> edificios &middot; '
-          + stats.municipios.length + ' municipios &middot; ' + stats.con_altura.toLocaleString('es-MX') + ' con altura registrada'
+        renderStats()
+      })
+
+      i18n.onChange(() => {
+        for (const el of document.querySelectorAll('#key span[data-tipo]')) {
+          el.textContent = i18n.tipoLabel(el.dataset.tipo)
+        }
+        for (const el of document.querySelectorAll('#results small[data-tipo]')) {
+          el.textContent = i18n.tipoLabel(el.dataset.tipo)
+        }
+        for (const el of document.querySelectorAll('#munis span.n[data-count]')) {
+          el.textContent = i18n.formatNumber(Number(el.dataset.count))
+        }
+        renderStats()
+        if (lastPopup && popup.isOpen()) renderPopup(lastPopup)
       })
     </script>
     <script src="./inmersion.js"></script>

@@ -216,9 +216,17 @@ map.on('load', async () => {
 // street mode: stand in the street and walk with the arrow keys or WASD
 const street = document.querySelector('#calle')
 let walking = false
+const updateStreetLabel = () => {
+  const i18n = window.morelosI18n
+  street.textContent = i18n
+    ? i18n.t(walking ? 'streetExit' : 'streetEnter')
+    : (walking ? 'Salir de modo calle' : 'Modo calle')
+}
+if (window.morelosI18n) window.morelosI18n.onChange(updateStreetLabel)
+updateStreetLabel()
 street.onclick = () => {
   walking = !walking
-  street.textContent = walking ? 'Salir de modo calle' : 'Modo calle'
+  updateStreetLabel()
   map.keyboard[walking ? 'disable' : 'enable']()
   map.setMaxPitch(walking ? 85 : 75)
   map.easeTo(walking ? { zoom: 18.8, pitch: 82, duration: 1500 } : { zoom: 16, pitch: 55, duration: 1000 })
