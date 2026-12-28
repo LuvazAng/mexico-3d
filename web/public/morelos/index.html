@@ -85,7 +85,7 @@
       #monumentos button { all: unset; display: block; box-sizing: border-box; width: 100%; padding: 5px 6px; border-radius: 6px; font-size: 12.5px; line-height: 1.3; cursor: pointer }
       #monumentos button:hover, #monumentos button:focus-visible { background: rgba(139,34,67,.1); color: var(--wine) }
       #legend button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px }
-      #calle { font: inherit; font-weight: 750; color: #faf8f4; background: var(--wine); border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer }
+      #calle { font: inherit; font-weight: 750; color: #faf8f4; background: var(--wine); border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer; margin: 0 0 10px }
       #legend .cabeza { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; font-size: 14px; font-weight: 750; color: var(--wine); cursor: pointer }
       #legend .cabeza::after { content: ''; width: 8px; height: 8px; margin: 0 4px; border: solid; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg) }
       #legend .cabeza[aria-expanded=false]::after { transform: translateY(2px) rotate(225deg) }
@@ -98,13 +98,52 @@
       .maplibregl-ctrl-group button.propio svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
       .maplibregl-ctrl-group button[aria-pressed=true] { background: var(--wine); color: #faf8f4 }
       .maplibregl-ctrl-group button.propio[aria-pressed=true]:not(:disabled):hover { background: #74193a }
-      #pasos { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 3; display: none; grid-template-columns: repeat(3, 54px); gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none }
-      .caminando #pasos { display: grid }
-      #pasos button { height: 48px; padding: 0; font: 750 20px/1 Manrope, sans-serif; color: var(--ink); background: rgba(250,248,244,.9); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; touch-action: none }
-      #pasos button:active { background: var(--wine); color: #faf8f4 }
-      #pasos [data-orden='paso+'] { grid-column: 2 }
-      #pasos [data-orden='giro-'] { grid-column: 1 }
-      #pasos #salir { grid-column: 1 / -1; height: 36px; font-size: 13px }
+      /* free mode */
+      [hidden] { display: none !important }
+      #calle:disabled { opacity: .6; cursor: default }
+      .caminando header, .caminando #legend, .caminando #search { display: none }
+      .caminando .maplibregl-ctrl-top-right { top: 0 }
+      .caminando .maplibregl-ctrl-top-right .maplibregl-ctrl:first-child, .caminando .maplibregl-ctrl-scale { display: none }
+      .caminando #map { touch-action: none }
+      .caminando .maplibregl-canvas-container { cursor: grab }
+      #hud { display: none; position: fixed; top: 12px; left: 12px; z-index: 3; max-width: min(330px, calc(100vw - 76px)); pointer-events: none }
+      .caminando #hud { display: block }
+      .caminando.libre #hud { display: none }
+      #hud .barra { display: flex; align-items: flex-start; gap: 8px; pointer-events: auto }
+      #salir, #gente, #platicar, #charla .sigue { font: 750 14px/1.3 Manrope, sans-serif; border-radius: 9px; border: 1px solid var(--line); background: rgba(250,248,244,.96); color: var(--ink) }
+      #salir { padding: 10px 14px; cursor: pointer }
+      #gente { flex: 1 }
+      #gente summary { padding: 10px 14px; cursor: pointer; white-space: nowrap }
+      #gente ul { max-height: 46vh; padding: 0 6px 6px }
+      .lista-personajes { margin: 6px 0 0; padding: 0; list-style: none; overflow-y: auto }
+      #legend .lista-personajes { max-height: 210px }
+      #legend #panel > details { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px }
+      #legend #panel > details summary { cursor: pointer; font-weight: 750; color: var(--wine) }
+      .lista-personajes button { all: unset; display: block; box-sizing: border-box; width: 100%; padding: 6px; border-radius: 6px; font-size: 12.5px; font-weight: 650; line-height: 1.3; cursor: pointer }
+      .lista-personajes button:hover, .lista-personajes button:focus-visible { background: rgba(139,34,67,.1); color: var(--wine) }
+      .lista-personajes small { display: block; font-weight: 550; color: #6b665c }
+      #hud .ayuda { margin: 8px 0 0; padding: 8px 12px; font-size: 12.5px; line-height: 1.45; color: #faf8f4; background: rgba(31,36,33,.72); border-radius: 9px }
+      .tactil { display: none }
+      #platicar { position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); z-index: 3; padding: 12px 20px; font-size: 15px; color: #faf8f4; background: var(--wine); border: 0; box-shadow: 0 6px 20px rgba(0,0,0,.3); cursor: pointer }
+      #charla { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100vw - 24px)); padding: 16px 18px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 34px rgba(0,0,0,.35) }
+      #charla .nombre { font-size: 17px; color: var(--wine) }
+      #charla .oficio { font-size: 12.5px; color: #6b665c }
+      #charla .dicho { margin: 8px 0; font-size: 16px; line-height: 1.5 }
+      #charla .fuente { margin: 0 0 10px; font-size: 12px; color: #6b665c }
+      #charla .pie { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+      #charla .hoja { font-size: 12.5px; color: #6b665c }
+      #charla .sigue { padding: 10px 16px; color: #faf8f4; background: var(--wine); border: 0; cursor: pointer }
+      #charla .cerrar { all: unset; position: absolute; top: 6px; right: 8px; width: 36px; height: 36px; text-align: center; font-size: 22px; line-height: 36px; cursor: pointer }
+      #charla button:focus-visible, #hud button:focus-visible, #hud summary:focus-visible, #platicar:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
+      #viaje { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; font-size: 15px; color: #faf8f4; background: var(--ink) }
+      #palanca { display: none; position: fixed; left: 24px; bottom: 44px; z-index: 3; width: 116px; height: 116px; border-radius: 50%; background: rgba(31,36,33,.38); border: 2px solid rgba(250,248,244,.7); touch-action: none; user-select: none; -webkit-user-select: none }
+      #palanca i { position: absolute; inset: 32px; border-radius: 50%; background: rgba(250,248,244,.92); pointer-events: none }
+      @media (pointer: coarse) {
+        .caminando #palanca { display: block }
+        .teclado { display: none }
+        .tactil { display: inline }
+        #platicar { left: auto; right: 16px; bottom: 80px; transform: none }
+      }
       @media (max-width: 700px) {
         #legend { left: 10px; right: 10px; bottom: 44px; width: auto; max-width: none; max-height: 34vh; overflow-y: auto }
         #monumentos ul { max-height: 130px }
@@ -123,9 +162,14 @@
       <div id="panel">
       <p>Edificios y calles de los 36 municipios sobre relieve real. Acércate o elige un municipio para ver los edificios.</p>
       <p id="stats"></p>
+      <button type="button" id="calle" disabled>Modo libre: camina y platica</button>
       <details id="monumentos" open>
         <summary>Monumentos de Cuernavaca</summary>
         <ul></ul>
+      </details>
+      <details>
+        <summary>Personajes con datos curiosos (<span class="cuenta">0</span>)</summary>
+        <ul class="lista-personajes"></ul>
       </details>
       <div id="capas">
         <label><input type="checkbox" data-group="verde" checked> Parques y bosques</label>
@@ -134,22 +178,34 @@
         <label><input type="checkbox" data-group="volumen" checked> Edificios</label>
       </div>
       <div id="modos">
-        <button type="button" id="calle">Modo calle</button>
         <label><input type="checkbox" id="movimiento" checked> Autos en movimiento (simulados)</label>
       </div>
       <ul class="key" id="key"></ul>
-      <p><small>Los monumentos son modelos propios hechos a partir de fotografías y de la planta de OpenStreetMap; salvo donde se indica, sus alturas son estimadas. En los parques, los andadores, las fuentes y los árboles registrados salen de OpenStreetMap; donde no hay registro, los árboles son ilustrativos. Setos, flores, autos, ventanas, colores de casas y tinacos son ambientación.</small></p>
+      <p><small>Los monumentos son modelos propios hechos a partir de fotografías y de la planta de OpenStreetMap; salvo donde se indica, sus alturas son estimadas. En los parques, los andadores, las fuentes y los árboles registrados salen de OpenStreetMap; donde no hay registro, los árboles son ilustrativos. Los personajes son inventados, pero cada dato que cuentan lleva su fuente. Setos, flores, autos, ventanas, colores de casas y tinacos son ambientación.</small></p>
       <ul id="munis"></ul>
       <span class="source">Datos: &copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a> (ODbL) y <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> (incluye huellas de Microsoft y Google Open Buildings) · relieve: <a href="https://github.com/tilezen/joerd">Tilezen Joerd</a> (dominio público / CC-BY) · <a href="https://github.com/LuvazAng/mexico-3d">código en GitHub</a></span>
       </div>
     </div>
-    <div id="pasos" role="group" aria-label="Caminar">
-      <button type="button" data-orden="paso+" aria-label="Avanzar">&uarr;</button>
-      <button type="button" data-orden="giro-" aria-label="Girar a la izquierda">&larr;</button>
-      <button type="button" data-orden="paso-" aria-label="Retroceder">&darr;</button>
-      <button type="button" data-orden="giro+" aria-label="Girar a la derecha">&rarr;</button>
-      <button type="button" id="salir">Salir de modo calle</button>
+    <div id="hud">
+      <div class="barra">
+        <button type="button" id="salir">Salir</button>
+        <details id="gente">
+          <summary>Personajes: <span class="cuenta">0</span></summary>
+          <ul class="lista-personajes"></ul>
+        </details>
+      </div>
+      <p class="ayuda"><span class="teclado"><b>WASD</b> o flechas para caminar, <b>Shift</b> para correr, <b>E</b> para platicar. Arrastra para mirar y usa la rueda para acercarte.</span><span class="tactil">Palanca para caminar, arrastra para mirar.</span></p>
     </div>
+    <button type="button" id="platicar" hidden></button>
+    <div id="palanca" aria-hidden="true"><i></i></div>
+    <section id="charla" role="dialog" aria-labelledby="quien" hidden>
+      <button type="button" class="cerrar" aria-label="Cerrar">&times;</button>
+      <strong class="nombre" id="quien"></strong> <span class="oficio"></span>
+      <p class="dicho" aria-live="polite"></p>
+      <p class="fuente">Fuente: <a target="_blank" rel="noopener"></a></p>
+      <div class="pie"><span class="hoja"></span><button type="button" class="sigue"></button></div>
+    </section>
+    <div id="viaje" role="status" hidden>Llegando…</div>
     <div id="search"><input type="search" placeholder="Buscar escuela, parque, iglesia…" aria-label="Buscar lugar"><ul id="results"></ul></div>
     <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
@@ -190,23 +246,30 @@
       sources.morelos = { type: 'vector', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>', url: 'pmtiles://' + new URL('./morelos.pmtiles', location.href).href }
       // same file, own source: a tile waits for the label fonts, and streets should not wait with it
       sources.nombres = { ...sources.morelos }
-      const calles = (id, classes, paint) => ({
-        id, type: 'line', source: 'morelos', 'source-layer': 'calles',
-        filter: ['in', ['get', 'class'], ['literal', classes]], paint,
+      const calles = (id, classes, paint, minzoom = 0, punta = 'round') => ({
+        id, type: 'line', source: 'morelos', 'source-layer': 'calles', minzoom,
+        filter: ['in', ['get', 'class'], ['literal', classes]], layout: { 'line-cap': punta, 'line-join': 'round' }, paint,
       })
+      const MAYORES = ['primary', 'secondary', 'tertiary'], DE_CERCA = ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1]
       const tema = (id, type, sourceLayer, extra) => ({ id, type, source: 'morelos', 'source-layer': sourceLayer, ...extra })
       const agua = ['==', ['get', 'tipo'], 'agua']
       // street widths in real metres: they scale with the buildings instead of staying fixed in pixels
       const metros = (m, min) => ['interpolate', ['exponential', 2], ['zoom'], 9, min, 14, Math.max(min, m * .2215), 22, m * .2215 * 256]
+      const orilla = (menor, mayor) => { const m = ['match', ['get', 'class'], 'residential', menor, mayor]; return ['interpolate', ['exponential', 2], ['zoom'], 14, ['*', m, .2215], 22, ['*', m, .2215 * 256]] }
       // places already named by their landmark label
       const ajenos = ['!', ['in', ['get', 'nombre'], ['literal', ['Palace of Cortés, Cuernavaca', 'Museo De Hernan Cortez', 'Museo Regional Cuauhnahuac', 'Museo Regional de los Pueblos de Morelos', 'Catedral de la Asunción de María', 'Catedral de Cuernavaca', 'Templo y Ex Convento de Nuestra Señora de la Asunción', 'Templo de la Tercera Orden de San Francisco', 'Capilla del Carmen', 'Palacio de Gobierno', 'Teatro Ocampo', 'El Calvario', 'El Chapitel', 'Parroquia de San José El Calvario', 'Teopanzolco', 'Centro Cultural Teopanzolco', 'Fuente Magna', 'Parroquia de Nuestra Señora de Guadalupe (El Sagrario)', 'Museo Morelense de Arte Contemporáneo Juan Soriano']]]]
       layers.push(
         tema('verde', 'fill', 'areas', { filter: ['!', agua], paint: { 'fill-color': color('#c9c4a8'), 'fill-opacity': ['match', ['get', 'tipo'], ['verde', 'bosque', 'deporte', 'panteon'], .9, .22] } }),
         tema('agua', 'fill', 'areas', { filter: agua, paint: { 'fill-color': TIPOS.agua[1] } }),
         tema('agua-rios', 'line', 'rios', { paint: { 'line-color': TIPOS.agua[1], 'line-width': metros(5, .8) } }),
-        calles('pedestres', ['pedestrian'], { 'line-color': '#cbb892', 'line-width': metros(5, .6) }),
-        calles('calles-menores', ['residential', 'service'], { 'line-color': '#f4ede0', 'line-width': metros(6.5, .5) }),
-        calles('calles-mayores', ['primary', 'secondary', 'tertiary'], { 'line-color': '#fffaf0', 'line-width': metros(10, 1) }),
+        // sidewalk, kerb, asphalt and lane marks; ciudad-worker.js and ciudad.js repeat them next to parks
+        calles('banquetas', ['residential', ...MAYORES], { 'line-color': '#ddd2bf', 'line-width': orilla(9.7, 14), 'line-opacity': DE_CERCA }, 14),
+        calles('guarnicion', ['residential', ...MAYORES], { 'line-color': '#b8ad9b', 'line-width': orilla(6.9, 10.4), 'line-opacity': DE_CERCA }, 14),
+        calles('pedestres', ['pedestrian'], { 'line-color': '#d3b78c', 'line-width': metros(5, .6) }),
+        calles('calles-servicio', ['service'], { 'line-color': '#b3ada3', 'line-width': metros(4.5, .4) }),
+        calles('calles-menores', ['residential'], { 'line-color': '#a39e96', 'line-width': metros(6.5, .5) }),
+        calles('calles-mayores', MAYORES, { 'line-color': '#8c8882', 'line-width': metros(10, 1) }),
+        calles('rayas', MAYORES, { 'line-color': '#f4ecd8', 'line-width': metros(.24, 0), 'line-dasharray': [12.5, 20.8] }, 16, 'butt'),
         // plain blocks for the wide view only; from zoom 15 on, ciudad.js draws the detailed city
         tema('volumen', 'fill-extrusion', 'edificios', {
           // tiles near a tilted camera belong to the next level, so the switch at 15 is made with opacity
@@ -276,13 +339,14 @@
       const botonLibre = boton('Ocultar paneles (H)', '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20 20 4"/>', () => libre(!document.body.classList.contains('libre')))
       botonLibre.setAttribute('aria-pressed', false)
       const botonInicio = boton('Ver todo Morelos', '<path d="M3 11 12 4l9 7M6 9.5V20h12V9.5"/>', () => {
-        if (document.body.classList.contains('caminando')) caminar(false)
+        modo?.salir()
         const { center, zoom } = map.cameraForBounds(MORELOS, { padding: margen(), bearing: 0, pitch: 30 })
         popup.remove()
         volar({ center: center.toArray?.() ?? [center.lng, center.lat], zoom, pitch: 30, bearing: 0 })
       })
+      const botonAndar = boton('Modo libre: camina y platica', '<circle cx="13" cy="4.5" r="2"/><path d="m12.5 8.5-1.5 6 3.5 2.5 1 5M11 14.5 8 21M12.5 8.5 8.5 10.5V14M12.5 8.5l2.5 3.5 3 1"/>', () => modo && (document.body.classList.contains('caminando') ? modo.salir() : modo.entrar()))
       map.addControl({
-        onAdd() { const caja = this.caja = document.createElement('div'); caja.className = 'maplibregl-ctrl maplibregl-ctrl-group'; caja.append(botonInicio, botonLibre); return caja },
+        onAdd() { const caja = this.caja = document.createElement('div'); caja.className = 'maplibregl-ctrl maplibregl-ctrl-group'; caja.append(botonInicio, botonLibre, botonAndar); return caja },
         onRemove() { this.caja.remove() },
       }, 'top-right')
       addEventListener('keydown', e => {
@@ -351,9 +415,11 @@
         el.append(b, s)
         popup.setLngLat(lngLat).setDOMContent(el).addTo(map)
       }
-      let ciudad
+      let ciudad, modo
       map.on('click', e => {
         const toque = ciudad?.tocar(e.point)
+        if (toque?.personaje) return modo.hablar(toque.personaje)
+        if (document.body.classList.contains('caminando') && !toque?.monumento) { popup.remove(); return }
         if (toque?.monumento) return fichaMonumento(toque.monumento, e.lngLat)
         if (toque?.edificio && toque.edificio[2] !== 'detalle') {
           const [alto, estimada, tipo] = toque.edificio, nombre = TIPOS[tipo]?.[0]
@@ -442,59 +508,17 @@
           + stats.con_altura.toLocaleString('es-MX') + ' con altura registrada'
       })
     </script>
-    <script>
-      // street mode: stand in the street and walk with the arrow keys or WASD
-      const street = document.querySelector('#calle')
-      let walking = false, eraLibre = false
-      const caminar = si => {
-        if (si === walking) return
-        walking = si
-        document.body.classList.toggle('caminando', si)
-        // walking needs the whole screen; the panels come back as they were
-        if (si) { eraLibre = document.body.classList.contains('libre'); libre(true) } else libre(eraLibre)
-        teclas.clear()
-        map.keyboard[si ? 'disable' : 'enable']()
-        map.setMaxPitch(si ? 85 : 75)
-        map.setMaxZoom(si ? 21.5 : 20.5)
-      }
-      street.onclick = () => { caminar(true); volar({ center: map.getCenter(), zoom: 20.8, pitch: 82 }) }
-      document.querySelector('#salir').onclick = () => { caminar(false); volar({ center: map.getCenter(), zoom: 16.5, pitch: 55 }) }
-      const TECLAS = { arrowleft: 'giro-', a: 'giro-', arrowright: 'giro+', d: 'giro+', arrowup: 'paso+', w: 'paso+', arrowdown: 'paso-', s: 'paso-' }
-      const teclas = new Set()
-      let antes = 0
-      // steady steps while a key is held; jumpTo keeps the eyes at street height on slopes
-      const andar = ahora => {
-        const dt = Math.min((ahora - antes) / 1000, .1), rumbo = map.getBearing() * Math.PI / 180, c = map.getCenter()
-        antes = ahora
-        const m = ((teclas.has('paso+') ? 1 : 0) - (teclas.has('paso-') ? 1 : 0)) * 22 * dt
-        saltar({
-          center: [c.lng + Math.sin(rumbo) * m / (111320 * Math.cos(c.lat * Math.PI / 180)), c.lat + Math.cos(rumbo) * m / 110600],
-          bearing: map.getBearing() + ((teclas.has('giro+') ? 1 : 0) - (teclas.has('giro-') ? 1 : 0)) * 70 * dt,
-        })
-        if (walking && teclas.size) requestAnimationFrame(andar)
-        else teclas.clear()
-      }
-      const mover = orden => {
-        const quieto = !teclas.size
-        teclas.add(orden)
-        if (quieto) { antes = performance.now(); requestAnimationFrame(andar) }
-      }
-      addEventListener('keydown', e => {
-        const orden = TECLAS[e.key.toLowerCase()]
-        if (!walking || !orden || e.ctrlKey || e.metaKey || e.target.tagName === 'INPUT') return
-        e.preventDefault()
-        mover(orden)
-      })
-      for (const b of document.querySelectorAll('#pasos [data-orden]')) {
-        b.onpointerdown = e => { b.setPointerCapture(e.pointerId); detener(); mover(b.dataset.orden) }
-        b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => teclas.delete(b.dataset.orden)
-        b.oncontextmenu = e => e.preventDefault()
-      }
-      addEventListener('keyup', e => teclas.delete(TECLAS[e.key.toLowerCase()]))
-      addEventListener('blur', () => teclas.clear())
-    </script>
     <script type="module">
-      import('./ciudad.js').then(m => { ciudad = m }, error => {
+      const calle = document.querySelector('#calle')
+      import('./ciudad.js').then(async m => {
+        ciudad = m
+        modo = await import('./libre.js')
+        calle.disabled = false
+        calle.onclick = () => modo.entrar()
+      }).catch(error => {
+        calle.textContent = 'Modo libre no disponible'
+        document.querySelector('#legend .lista-personajes').parentElement.hidden = true
+        if (ciudad) return console.error('free mode unavailable', error)
         // keep the plain blocks at every zoom if the detailed layer cannot load
         console.error('detailed city unavailable', error)
         map.setPaintProperty('volumen', 'fill-extrusion-opacity', 1)

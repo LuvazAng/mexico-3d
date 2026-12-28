@@ -27,9 +27,10 @@ let ancla, unidad
 const anclar = ll => { ancla = merc(ll); unidad = ancla.meterInMercatorCoordinateUnits() }
 anclar([-99.2342, 18.9215])
 const aEscena = m => [(m.x - ancla.x) / unidad, (m.y - ancla.y) / unidad]
+const unidadDe = () => ({ ancla, unidad })
 const metros = lat => 1 / (CIRC * Math.cos(lat * Math.PI / 180))
 
-const comun = { uLejos: { value: new THREE.Vector2(3.2, 8) }, uFoco: { value: 1000 }, uBruma: { value: new THREE.Color('#e9dfcc') } }
+const comun = { uLejos: { value: new THREE.Vector2(3.2, 8) }, uFoco: { value: 1000 }, uBruma: { value: new THREE.Color('#e9dfcc') }, uPaseo: { value: 0 } }
 const conBruma = shader => {
   Object.assign(shader.uniforms, comun)
   shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLejos;\nuniform float uFoco;')
@@ -149,6 +150,7 @@ const matJardin = new THREE.ShaderMaterial({
   vertexShader: `
   attribute vec2 aDato;
   uniform float uFoco;
+  uniform float uPaseo;
   varying vec3 vP;
   varying float vLejos;
   flat varying vec2 vTipo;
@@ -159,7 +161,12 @@ const matJardin = new THREE.ShaderMaterial({
     // same place on screen, depth of a point a little higher: the map terrain is a slightly different mesh
     vec4 arriba = m * vec4(position.x, position.y + 2.5, position.z, 1.0);
     vLejos = gl_Position.w / uFoco;
-    gl_Position.z = arriba.z / arriba.w * gl_Position.w;
+    if (uPaseo > 0.5) {
+      // on foot the view is nearly level and height hardly changes the depth: bring the ground closer
+      // along the line of sight instead. The same factor for every corner keeps large triangles right.
+      vec3 f2 = vec3(m[0][2], m[1][2], m[2][2]), f3 = vec3(m[0][3], m[1][3], m[2][3]);
+      gl_Position.z += (m[3][2] - dot(f2, f3) / dot(f3, f3) * m[3][3]) * 0.28;
+    } else gl_Position.z = arriba.z / arriba.w * gl_Position.w;
   }`,
   fragmentShader: `
   uniform vec2 uLejos;
@@ -199,8 +206,12 @@ const matJardin = new THREE.ShaderMaterial({
     } else if (clase < 3.5) {
       c = mix(vec3(0.40, 0.60, 0.63), vec3(0.50, 0.70, 0.72), nube(q * vec2(0.25, 0.6)));
     } else if (clase < 4.5) {
-      // the map's own street colours
-      c = tono < 0.5 ? vec3(0.957, 0.929, 0.878) : tono < 1.5 ? vec3(1.0, 0.98, 0.941) : vec3(0.796, 0.722, 0.573);
+      // the map's own street colours, see the street layers in index.html
+      float grano = 1.0 + 0.07 * (nube(q * 0.6) - 0.5) + 0.1 * (azar(floor(q * 22.0)) - 0.5) * (1.0 - smoothstep(0.015, 0.05, px));
+      c = tono < -1.5 ? vec3(0.867, 0.824, 0.749) : tono < -0.5 ? vec3(0.722, 0.678, 0.608)
+        : tono < 0.5 ? vec3(0.702, 0.678, 0.639) * grano : tono < 1.5 ? vec3(0.639, 0.620, 0.588) * grano
+        : tono < 2.5 ? vec3(0.827, 0.718, 0.549) : tono < 3.5 ? vec3(0.549, 0.533, 0.510) * grano : vec3(0.957, 0.925, 0.847);
+      if (tono < -1.5) { vec2 f = abs(fract(q / 1.5) - 0.5); c *= 1.0 - 0.12 * smoothstep(0.48 - px, 0.5, max(f.x, f.y)) * (1.0 - smoothstep(0.1, 0.4, px)); }
     } else if (clase > 6.5) {
       c = vec3(0.67, 0.62, 0.54) * (0.95 + 0.1 * nube(q * 1.3)); // stone kerb
     } else {
@@ -250,7 +261,7 @@ obrero.onmessage = ({ data }) => {
     escena.add(jardin)
   }
   const centro = new maplibregl.MercatorCoordinate((data.x + 0.5) / N, (data.y + 0.5) / N)
-  teselas.set(data.clave, { grupo, jardin, centro, lado: data.lado, arboles: data.arboles, matas: data.matas, rutas: data.rutas, alturas: data.alturas, x: data.x, y: data.y })
+  teselas.set(data.clave, { grupo, jardin, plantas: data.plantas, centro, lado: data.lado, arboles: data.arboles, matas: data.matas, rutas: data.rutas, alturas: data.alturas, x: data.x, y: data.y })
   colocar(teselas.get(data.clave))
   escena.add(grupo)
   elegir()
@@ -375,9 +386,13 @@ const copas = [
 ]
 const plantar = shader => {
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute vec4 aLugar;\nattribute vec4 aTinte;\nattribute float aTronco;\nvarying vec3 vTinte;\nvarying vec4 vHoja;')
-    .replace('#include <begin_vertex>', `float cg = cos(aTinte.w), sg = sin(aTinte.w);
-  vec3 transformed = vec3(position.x * cg - position.z * sg, position.y, position.x * sg + position.z * cg) * aLugar.w + aLugar.xyz;
+    .replace('#include <common>', '#include <common>\nattribute vec4 aLugar;\nattribute vec4 aTinte;\nattribute float aTronco;\nuniform float uPaseo;\nvarying vec3 vTinte;\nvarying vec4 vHoja;')
+    .replace('#include <begin_vertex>', `float cg = cos(aTinte.w), sg = sin(aTinte.w), pasa = 1.0;
+  #ifdef PASEO
+  // walking: what stands between the camera and the walker shrinks away
+  if (uPaseo > 0.5) pasa = smoothstep(0.6, 0.95, (projectionMatrix * modelViewMatrix * vec4(aLugar.xyz, 1.0)).w / uFoco);
+  #endif
+  vec3 transformed = vec3(position.x * cg - position.z * sg, position.y, position.x * sg + position.z * cg) * aLugar.w * pasa + aLugar.xyz;
   vTinte = mix(aTinte.rgb * (0.72 + 0.09 * position.y), vec3(0.36, 0.26, 0.18), aTronco);
   vHoja = vec4(position * aLugar.w, 1.0 - aTronco);`)
 }
@@ -385,6 +400,7 @@ const matArbol = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })
 matArbol.onBeforeCompile = shader => {
   conBruma(shader)
   plantar(shader)
+  shader.vertexShader = '#define PASEO\n' + shader.vertexShader
   shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTinte;\nvarying vec4 vHoja;' + RUIDO)
     .replace('#include <color_fragment>', `diffuseColor.rgb = pow(vTinte, vec3(2.2));
   // clumps of leaves, only as long as they are larger than a pixel
@@ -493,7 +509,7 @@ piso.visible = false
 escena.add(piso)
 let sombraSucia = true, sombraEn = null
 function sombrear(cx, cz) {
-  const zoom = map.getZoom(), R = zoom >= 17.2 ? 190 : zoom >= 16.2 ? 340 : 620
+  const zoom = map.getZoom(), R = zoom >= 21 ? 85 : zoom >= 17.2 ? 190 : zoom >= 16.2 ? 340 : 620
   if (!sombraSucia && sombraEn && sombraEn.R === R && Math.hypot(sombraEn.x - cx, sombraEn.z - cz) < R * 0.3) return
   const y = suelo(cx, cz)
   if (y === null) return
@@ -592,6 +608,7 @@ const capa = {
     const ahora = performance.now(), activo = mueve.checked && map.getZoom() >= 16 && autos.length
     autosMalla.visible = map.getZoom() >= 16
     if (autosMalla.visible) circular(activo ? Math.min((ahora - antes) / 1000, 0.1) : 0)
+    for (const f of cadaCuadro) f(ahora)
     antes = ahora
     const c = map.getCanvas(), [cx, cz] = aEscena(merc(map.getCenter()))
     sombrear(cx, cz)
@@ -629,6 +646,12 @@ export function tocar({ x, y }) {
   const a = new THREE.Vector3(nx, ny, -1).applyMatrix4(camara.projectionMatrixInverse), b = new THREE.Vector3(nx, ny, 1).applyMatrix4(camara.projectionMatrixInverse)
   const rayo = new THREE.Raycaster(a, b.sub(a).normalize())
   const golpe = rayo.intersectObjects([...monumentos.map(m => m.malla).filter(m => m?.visible), ...[...teselas.values()].flatMap(t => t.grupo.children)], false)[0]
+  const gente = rayo.intersectObjects([...tocables].filter(g => g.visible), true)[0]
+  if (gente && !(golpe?.distance < gente.distance)) {
+    let g = gente.object
+    while (!g.userData.personaje) g = g.parent
+    return { personaje: g.userData.personaje }
+  }
   if (!golpe) return null
   if (golpe.object.userData.monumento) return { monumento: golpe.object.userData.monumento }
   const { ini, info } = golpe.object.userData
@@ -636,7 +659,9 @@ export function tocar({ x, y }) {
   while (lo < hi) { const k = (lo + hi + 1) >> 1; if (ini[k] <= golpe.face.a) lo = k; else hi = k - 1 }
   return { edificio: info[lo] }
 }
-export { indice, teselas, monumentos, escena }
+// for the free mode (libre.js): people in the scene, something to do on each frame, and what can be touched
+export const cadaCuadro = new Set(), tocables = new Set()
+export { THREE, indice, teselas, monumentos, escena, conBruma, aEscena, suelo, comun, unidadDe }
 
 let espera = 0
 const montar = () => {

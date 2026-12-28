@@ -146,11 +146,14 @@ async function tesela(tx, ty) {
   }
 
   const capa = (nombre, fn) => { const l = capas[nombre]; if (l) for (let i = 0; i < l.length; i++) fn(l.feature(i)) }
-  const huellas = []
+  const huellas = [], solidos = { pts: [], ini: [], alto: [] }
+  // plan of everything that stops a walker, in tile metres
+  const solido = (r, H) => { solidos.ini.push(solidos.pts.length / 2); solidos.alto.push(H); for (const p of r) solidos.pts.push(X(p.x), X(p.y)) }
   capa('edificios', f => {
     const p = f.properties, tinte = p.tipo !== 'culto' && colores[p.tipo] && rgb(colores[p.tipo])
     for (const a of poligonos(f)) {
       huellas.push(a[0])
+      if (!quitar.some(q => dentro((a[0][0].x + a[0][a[0].length >> 1].x) / 2, (a[0][0].y + a[0][a[0].length >> 1].y) / 2, q))) solido(a[0], p.height)
       // booths and sheds carry the generic estimate of a whole house, which made them look like towers
       const H = p.estimated && area2(a[0]) / 2 * m * m < 36 ? Math.min(p.height, 3.2) : p.height
       const s = ruido(Math.round(a[0][0].x / 4) + tx * 1024 % 977, Math.round(a[0][0].y / 4) + ty * 1024 % 983)
@@ -227,7 +230,7 @@ async function tesela(tx, ty) {
         if (k) suelo.idx.push(v - 2, v - 1, v, v, v - 1, v + 1)
       }
     }
-    for (const p of pts) {
+    if (ancho > 1) for (const p of pts) {
       const c = punto(p.x, p.y, clase, tono)
       for (let k = 0; k <= 10; k++) { const g = k / 10 * Math.PI * 2; punto(p.x + Math.cos(g) * w, p.y + Math.sin(g) * w, clase, tono); if (k) suelo.idx.push(c, c + k, c + k + 1) }
     }
@@ -277,7 +280,7 @@ async function tesela(tx, ty) {
     const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / L * w, ny = (b.x - a.x) / L * w, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2
     return [[0, 0], [nx, ny], [-nx, -ny]].some(([ex, ey]) => secas.some(q => enArea(x + ex, y + ey, q)))
   }
-  const vias = { service: [6.5, 0], residential: [6.5, 0], pedestrian: [5, 2], tertiary: [10, 1], secondary: [10, 1], primary: [10, 1] }, repintar = [], RIO = 3
+  const vias = { service: [4.5, 0], residential: [6.5, 1, 9.7, 6.9], pedestrian: [5, 2], tertiary: [10, 3, 14, 10.4], secondary: [10, 3, 14, 10.4], primary: [10, 3, 14, 10.4] }, repintar = [], RIO = 3
   const porTramos = (l, ancho, tono, clase) => {
     let tramo = []
     const soltar = () => { if (tramo.length > 1) repintar.push([tramo, ancho, clase, tono]); tramo = [] }
@@ -296,8 +299,22 @@ async function tesela(tx, ty) {
   }
   if (secas.length) {
     capa('rios', f => { for (const l of f.loadGeometry()) porTramos(l, 5, 0, RIO) })
-    capa('calles', f => { const v = vias[f.properties.class]; if (v) for (const l of f.loadGeometry()) porTramos(l, v[0], v[1], CALLE) })
-    repintar.sort((p, q) => p[2] - q[2] || (p[3] === 1) - (q[3] === 1))
+    capa('calles', f => { const v = vias[f.properties.class]; if (v) for (const l of f.loadGeometry()) {
+      if (v[2]) { porTramos(l, v[2], -2, CALLE); porTramos(l, v[3], -1, CALLE) }
+      porTramos(l, v[0], v[1], CALLE)
+    } })
+    // lane marks: 3 m painted, 5 m not, as on the map
+    for (const [l, , clase, tono] of [...repintar]) {
+      if (clase !== CALLE || tono !== 3) continue
+      let van = 0
+      for (let i = 1; i < l.length; i++) {
+        const a = l[i - 1], b = l[i], L = Math.hypot(b.x - a.x, b.y - a.y) / U, en = m => ({ x: a.x + (b.x - a.x) * m / L, y: a.y + (b.y - a.y) * m / L })
+        for (let m = -(van % 8); m < L; m += 8) if (Math.min(L, m + 3) > Math.max(0, m)) repintar.push([[en(Math.max(0, m)), en(Math.min(L, m + 3))], 0.24, CALLE, 4])
+        van += L
+      }
+    }
+    const turno = t => t === 2 ? -0.5 : t // sidewalks, kerbs, paved walks, asphalt, marks
+    repintar.sort((p, q) => p[2] - q[2] || turno(p[3]) - turno(q[3]))
     for (const [l, ancho, clase, tono] of repintar) cinta(l, ancho, clase, tono)
   }
   const andadores = []
@@ -322,6 +339,7 @@ async function tesela(tx, ty) {
     pieza([disco(c, 0.32, 8)], 1.5, '#d9cdb6')
     pieza([disco(c, 0.75, 12)], 1.05, '#d9cdb6')
     anotar(c, c, r * U)
+    solido(disco(c, r, 10), 0.7)
   }
   const bancas = jar?.bancas ?? []
   for (let i = 0; i < bancas.length; i += 2) {
@@ -340,6 +358,7 @@ async function tesela(tx, ty) {
         const p = [a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n], q = [a.x + (b.x - a.x) * (k + 1) / n, a.y + (b.y - a.y) * (k + 1) / n]
         const c = [{ x: p[0] - nx, y: p[1] - ny }, { x: q[0] - nx, y: q[1] - ny }, { x: q[0] + nx, y: q[1] + ny }, { x: p[0] + nx, y: p[1] + ny }]
         pieza([area2(c) < 0 ? c.reverse() : c], alto10 / 10, '#cdbfa8')
+        solido(c, alto10 / 10)
       }
     }
   }
@@ -433,5 +452,7 @@ async function tesela(tx, ty) {
   const matasListas = matas.map(c => { const a = new Float32Array(c); buffers.push(a.buffer); return a })
   const jardin = suelo.idx.length ? { pos: new Float32Array(suelo.pos), dat: new Float32Array(suelo.dat), idx: suelo.pos.length / 3 > 65535 ? new Uint32Array(suelo.idx) : new Uint16Array(suelo.idx) } : null
   if (jardin) buffers.push(jardin.pos.buffer, jardin.dat.buffer, jardin.idx.buffer)
-  return { datos: { jardin, matas: matasListas, x: tx, y: ty, lado: EXT * m, mallas, arboles, rutas, alturas }, buffers }
+  const plantas = { pts: new Float32Array(solidos.pts), ini: new Uint32Array([...solidos.ini, solidos.pts.length / 2]), alto: new Float32Array(solidos.alto) }
+  buffers.push(plantas.pts.buffer, plantas.ini.buffer, plantas.alto.buffer)
+  return { datos: { plantas, jardin, matas: matasListas, x: tx, y: ty, lado: EXT * m, mallas, arboles, rutas, alturas }, buffers }
 }

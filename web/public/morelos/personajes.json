@@ -1,0 +1,70 @@
+[
+  {"id":"tono","nombre":"Toño","oficio":"Organillero","lugar":"Plaza de Armas, Cuernavaca","centro":[-99.2343,18.9218],"ropa":{"camisa":"#b9a679","pantalon":"#8d7a52","gorra":"#8d7a52"},
+   "saludo":"¡Qué onda! Bienvenido a Cuernavaca. Date una vuelta por el centro, hay más gente con quien platicar.",
+   "datos":[
+    ["Cuernavaca viene de Cuauhnáhuac, que en náhuatl se interpreta como «junto a los árboles». A los conquistadores se les hizo difícil pronunciarlo y acabó sonando a otra cosa.","Wikipedia: Cuernavaca","https://es.wikipedia.org/wiki/Cuernavaca"],
+    ["Lo de «la ciudad de la eterna primavera» se le atribuye a Humboldt. Él escribió sobre Cuernavaca y la «primavera eterna» de esta tierra templada.","Wikipedia: Cuernavaca","https://es.wikipedia.org/wiki/Cuernavaca"],
+    ["El estado de Morelos nació en abril de 1869, con Benito Juárez de presidente. Antes, todo esto era parte del Estado de México.","Decreto de erección, Gobierno de Morelos","https://marcojuridico.morelos.gob.mx/documentos/2/download"]]},
+  {"id":"beto","nombre":"Don Beto","oficio":"Cronista","lugar":"Palacio de Cortés, Cuernavaca","centro":[-99.23372,18.9213],"ropa":{"camisa":"#f1ece0","pantalon":"#4a4f57","sombrero":"#e8dcc0","pelo":"#b9b4ab"},
+   "saludo":"Buenas. Yo junto historias de este palacio desde hace años.",
+   "datos":[
+    ["Allá adentro hay un mural de Diego Rivera de 1930: «Historia de Morelos, Conquista y Revolución».","INAH, El Tlacuache 1190","https://inah.gob.mx/images/suplementos/tlacuache/1190/web/20250724_Tlacuache_1190.pdf"],
+    ["Hoy el palacio es el Museo Regional de los Pueblos de Morelos.","INAH, El Tlacuache 1190","https://inah.gob.mx/images/suplementos/tlacuache/1190/web/20250724_Tlacuache_1190.pdf"]]},
+  {"id":"lupita","nombre":"Lupita","oficio":"Guía","lugar":"Atrio de la Catedral, Cuernavaca","centro":[-99.2367,18.92041],"ropa":{"camisa":"#c2474f","falda":"#2f4f7f","pelo":"#2a1d16"},
+   "saludo":"¡Hola! Pásale al jardín, aquí se está fresco.",
+   "datos":[
+    ["Hasta 1957 estos muros guardaban un secreto bajo capas de cal: un mural de San Felipe de Jesús y los mártires de Nagasaki, ¡en Japón! Salió a la luz durante una remodelación.","INAH, revista CR","https://www.revistas.inah.gob.mx/index.php/cr/article/download/15844/16889"],
+    ["Este conjunto es Patrimonio Mundial. Forma parte de los primeros monasterios del siglo XVI en las laderas del Popocatépetl.","UNESCO, Patrimonio Mundial 702","https://whc.unesco.org/es/list/702"],
+    ["Fíjate qué grande es el atrio. En estos monasterios, los atrios amplios y las capillas al aire libre eran una idea nueva de arquitectura.","UNESCO, Patrimonio Mundial 702","https://whc.unesco.org/es/list/702"]]},
+  {"id":"chema","nombre":"Don Chema","oficio":"Jardinero","lugar":"Jardín Borda, Cuernavaca","centro":[-99.23833,18.92083],"ropa":{"camisa":"#5d8a4a","pantalon":"#6b5a43","sombrero":"#d8b56a"},
+   "saludo":"Con cuidado, que acabo de regar.",
+   "datos":[
+    ["El jardín quedó terminado en 1783, con todo y su lago. Tenía cientos de variedades de frutales y plantas de ornato.","Wikipedia: Jardín Borda","https://es.wikipedia.org/wiki/Jard%C3%ADn_Borda"],
+    ["En 1865, Maximiliano y Carlota lo escogieron como residencia de verano. Buen gusto sí tenían.","Wikipedia: Jardín Borda","https://es.wikipedia.org/wiki/Jard%C3%ADn_Borda"]]},
+  {"id":"rosita","nombre":"Rosita","oficio":"Vendedora de nieves","lugar":"Jardín Juárez, Cuernavaca","centro":[-99.23484,18.92231],"ropa":{"camisa":"#f3c6d3","falda":"#fafafa","mandil":"#e58aa5","pelo":"#3a241a"},
+   "saludo":"¡Nieves, nieves! ¿De qué se la doy?",
+   "datos":[
+    ["Mucha gente dice que este kiosco lo diseñó Gustave Eiffel. Yo lo cuento como leyenda, porque no he visto un documento que lo pruebe.","México Desconocido","https://www.mexicodesconocido.com.mx/el-creador-de-la-torre-eiffel-hizo-un-kiosco-en-cuernavaca.html"],
+    ["El kiosco cruzó el mar: cuentan que llegó desde Inglaterra en 1890.","México Desconocido","https://www.mexicodesconocido.com.mx/el-creador-de-la-torre-eiffel-hizo-un-kiosco-en-cuernavaca.html"]]},
+  {"id":"itzel","nombre":"Itzel","oficio":"Arqueóloga","lugar":"Teopanzolco, Cuernavaca","centro":[-99.22215,18.93],"ropa":{"camisa":"#c9b48a","pantalon":"#5b6650","sombrero":"#cdb98c","pelo":"#1f1713"},
+   "saludo":"¡Hola! No te subas a las piedras, porfa.",
+   "datos":[
+    ["El gran basamento tiene dos templos en la parte de arriba. Es el único de su tipo del Posclásico que se conserva en Morelos.","INAH, Teopanzolco","https://lugares.inah.gob.mx/en/node/4468"],
+    ["En 1921 empezaron aquí los primeros trabajos arqueológicos. Antes le decían el Mogote y la gente venía a pasar el día.","INAH, El Tlacuache","https://revistas.inah.gob.mx/index.php/eltlacuache/issue/download/2263/2442"]]},
+  {"id":"sofia","nombre":"Sofía","oficio":"Artista","lugar":"Museo Juan Soriano, Cuernavaca","centro":[-99.2306,18.92284],"ropa":{"camisa":"#2b2b2e","pantalon":"#3f6fa8","pelo":"#7a2f4a"},
+   "saludo":"¿Vienes a dibujar o nomás a pasear? Las dos se valen.",
+   "datos":[
+    ["El museo abrió al público en junio de 2018.","La Razón","https://www.razon.com.mx/cultura/2018/06/06/abre-museo-juan-soriano-en-morelos-con-musica-y-arte/"],
+    ["El edificio ganó el oro en la Bienal de Arquitectura de la Ciudad de México en 2019.","Expansión","https://expansion.mx/vida-arte/2019/10/14/museo-juan-soriano-gana-oro-bienal-arquitectura-cdmx"]]},
+  {"id":"nando","nombre":"Nando","oficio":"Chinelo","lugar":"Tlayacapan","centro":[-98.98305,18.9565],"ropa":{"chinelo":"#7b2d8e"},
+   "saludo":"¡Órale, a brincar! Bueno, primero te cuento.",
+   "datos":[
+    ["La danza del chinelo nació aquí en Tlayacapan, en el siglo XIX, durante el carnaval.","Wikipedia: Chinelo","https://es.wikipedia.org/wiki/Chinelo"],
+    ["¿De dónde viene la palabra chinelo? Una versión dice que del náhuatl tzinelohua, «movimiento de cadera». Hay otras versiones, así que se discute sabroso.","Wikipedia: Chinelo","https://es.wikipedia.org/wiki/Chinelo"]]},
+  {"id":"citlali","nombre":"Citlali","oficio":"Artesana","lugar":"Tepoztlán","centro":[-99.10112,18.98588],"ropa":{"camisa":"#f5f1e6","falda":"#8b2243","rebozo":"#c98a1b","pelo":"#1f1713"},
+   "saludo":"¡Bienvenido a Tepoz! Voltea hacia los cerros.",
+   "datos":[
+    ["En lo alto del cerro está la pirámide del Tepozteco. Ahí se rendía culto a Ometochtli-Tepoztécatl, dios del pulque, la fertilidad y la cosecha.","INAH, Tepozteco","https://lugares.inah.gob.mx/en/node/4473"],
+    ["El antiguo convento de la Natividad es Patrimonio Mundial, igual que la Catedral de Cuernavaca.","UNESCO, Patrimonio Mundial 702","https://whc.unesco.org/es/list/702"]]},
+  {"id":"nacho","nombre":"Don Nacho","oficio":"Campesino","lugar":"Plaza Revolución del Sur, Cuautla","centro":[-98.95572,18.81062],"ropa":{"camisa":"#f4f0e4","pantalon":"#f4f0e4","sombrero":"#d9bd7c","bigote":true},
+   "saludo":"Buenas tardes. Siéntese tantito a la sombra.",
+   "datos":[
+    ["En 1812, José María Morelos y su gente aguantaron aquí en Cuautla más de setenta días de sitio, del 19 de febrero al 2 de mayo.","Wikipedia: Sitio de Cuautla","https://es.wikipedia.org/wiki/Sitio_de_Cuautla"],
+    ["Por esa defensa de Cuautla, el estado lleva el apellido de Morelos.","Wikipedia: Morelos","https://en.wikipedia.org/wiki/Morelos"],
+    ["Emiliano Zapata proclamó el Plan de Ayala el 28 de noviembre de 1911, para exigir el reparto de tierras.","CNDH","https://www.cndh.org.mx/sites/default/files/documentos/2026-04/FRN_ABR_10-1.pdf"]]},
+  {"id":"lencho","nombre":"Don Lencho","oficio":"Cuidador","lugar":"Exhacienda de Chinameca","centro":[-98.99842,18.62305],"ropa":{"camisa":"#7c94a8","pantalon":"#50463a","sombrero":"#8a6a42","pelo":"#8f8a82"},
+   "saludo":"Pase, pase. Este lugar pesa, pero hay que conocerlo.",
+   "datos":[
+    ["En esta hacienda mataron a Emiliano Zapata el 10 de abril de 1919, en una emboscada del coronel Jesús Guajardo.","Wikipedia: Chinameca","https://es.wikipedia.org/wiki/Chinameca_(Morelos)"],
+    ["Hoy es un museo que guarda la memoria del Caudillo del Sur.","Wikipedia: Chinameca","https://es.wikipedia.org/wiki/Chinameca_(Morelos)"]]},
+  {"id":"marina","nombre":"Marina","oficio":"Lanchera","lugar":"Lago de Tequesquitengo","centro":[-99.2560,18.6170],"ropa":{"camisa":"#2f8fa8","pantalon":"#e9e3d3","gorra":"#f2f2f0","pelo":"#4a2d1c"},
+   "saludo":"¿Damos la vuelta al lago? Traigo chalecos.",
+   "datos":[
+    ["Bajo el agua hay un pueblo. A mediados del siglo XIX el lago fue creciendo hasta cubrirlo por completo.","Wikipedia: Tequesquitengo","https://es.wikipedia.org/wiki/Tequesquitengo"],
+    ["Una boya marca dónde quedó la iglesia del pueblo antiguo.","Wikipedia: Tequesquitengo","https://es.wikipedia.org/wiki/Tequesquitengo"]]},
+  {"id":"mateo","nombre":"Mateo","oficio":"Astrónomo aficionado","lugar":"Xochicalco","centro":[-99.2961,18.8040],"ropa":{"camisa":"#34466b","pantalon":"#6d6557","gorra":"#8b2243","pelo":"#2a1d16"},
+   "saludo":"¡Llegaste a buena hora! Aquí todo es cosa del Sol.",
+   "datos":[
+    ["Aquí hay un observatorio bajo tierra. El Sol solo entra unos 105 días al año, de finales de abril a mediados de agosto.","Revista Cosmovisiones, UNLP","https://revistas.unlp.edu.ar/cosmovisiones/article/download/17011/16720/77729"],
+    ["Xochicalco fue un centro político, religioso y comercial fortificado, entre los años 650 y 900. Es Patrimonio Mundial.","UNESCO, Patrimonio Mundial 939","https://whc.unesco.org/es/list/939"]]}
+]
