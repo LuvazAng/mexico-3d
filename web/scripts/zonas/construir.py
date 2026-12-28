@@ -1,6 +1,6 @@
 """Builds the scene of an archaeological zone in Blender.
 
-  blender -b --factory-startup -P construir.py -- salida.blend [--bloque]
+  blender -b --factory-startup -P construir.py -- salida.blend [--zona teopanzolco] [--bloque]
 """
 import math
 import os
@@ -13,9 +13,11 @@ from mathutils import Vector
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 from obra import Obra  # noqa: E402
-import xochicalco_terreno as T  # noqa: E402
-import xochicalco_obra as X  # noqa: E402
-from construir_datos import CLARO, lineas  # noqa: E402
+import zona  # noqa: E402
+
+ID, T, D = zona.cargar()
+X = zona.obra(ID)
+CLARO, lineas = D.CLARO, D.lineas
 
 args = sys.argv[sys.argv.index('--') + 1:]
 salida, BLOQUE = args[0], '--bloque' in args
@@ -144,7 +146,7 @@ def mamposteria(nombre, celda, claros, junta, achatar=1.0, hondo=0.09, liquen=0.
     return N.fin(color, 0.92, alto, 0.85, hondo)
 
 
-def silleria(nombre, largo, alto, a, b, junta, hondo, liquen=0.6):
+def silleria(nombre, largo, alto, a, b, junta, hondo, liquen=0.6, peralte=None):
     """stones in courses: the pattern runs along the wall, whatever way it faces"""
     N = Nodos(nombre)
     ge = N.n('ShaderNodeNewGeometry')
@@ -173,16 +175,19 @@ def silleria(nombre, largo, alto, a, b, junta, hondo, liquen=0.6):
     me = N.n('ShaderNodeMapping'); me.inputs['Scale'].default_value = (1.5, 1.5, 0.12); N.une(N.pos, me.inputs[0])
     es = N.n('ShaderNodeTexNoise'); es.inputs['Scale'].default_value = 1.3; es.inputs['Detail'].default_value = 6; N.une(me.outputs[0], es.inputs['Vector'])
     c = N.mezcla(N.mapa(es.outputs[0], 0.52, 0.66, 0, 0.6), c, (0.045, 0.042, 0.038))
+    if peralte:
+        # damp risers, treads bleached by the sun
+        c = N.mezcla(1.0, c, N.rampa(N.cuenta('ABSOLUTE', sn.outputs[2], 0), (0.3, (peralte,) * 3), (0.7, (1.35, 1.3, 1.2))), 'MULTIPLY')
     h = N.cuenta('SUBTRACT', N.cuenta('MULTIPLY', grano, 0.35), br.outputs[1])
     return N.fin(c, 0.9, h, 0.8, hondo)
 
 
-GRIS = [(0.09, 0.084, 0.076), (0.31, 0.28, 0.235), (0.44, 0.4, 0.335), (0.17, 0.155, 0.135), (0.5, 0.46, 0.39), (0.3, 0.225, 0.175), (0.36, 0.335, 0.29), (0.13, 0.122, 0.11), (0.41, 0.37, 0.305)]
+GRIS = getattr(D, 'PIEDRAS', None) or [(0.09, 0.084, 0.076), (0.31, 0.28, 0.235), (0.44, 0.4, 0.335), (0.17, 0.155, 0.135), (0.5, 0.46, 0.39), (0.3, 0.225, 0.175), (0.36, 0.335, 0.29), (0.13, 0.122, 0.11), (0.41, 0.37, 0.305)]
 
 
 def material(m):
     if m == 'piedra':
-        return mamposteria(m, 0.3, GRIS, (0.27, 0.235, 0.18), 1.25, 0.05)
+        return mamposteria(m, 0.3, GRIS, getattr(D, 'JUNTA', (0.27, 0.235, 0.18)), 1.25, 0.05)
     if m == 'encalada':
         # masonry that keeps much of its lime coat (Acropolis)
         return mamposteria(m, 0.3, [(0.27, 0.25, 0.215), (0.42, 0.39, 0.34), (0.19, 0.175, 0.15), (0.5, 0.47, 0.41)], (0.46, 0.43, 0.37), 1.25, 0.06, 0.55)
@@ -196,10 +201,12 @@ def material(m):
         return N.fin(c, 0.92, N.ruido(20, 6), 0.35, 0.02)
     if m == 'ruina':
         return mamposteria(m, 0.36, GRIS, (0.3, 0.27, 0.22), 1.0, 0.16)
+    if m == 'peldano' and hasattr(D, 'PELDANO'):
+        return silleria(m, 0.42, 0.29, *D.PELDANO, 0.03, 0.8, 0.4)
     if m == 'peldano':
         return silleria(m, 0.46, 0.31, (0.15, 0.137, 0.12), (0.33, 0.295, 0.245), (0.11, 0.1, 0.08), 0.025, 0.75)
     if m == 'empedrado':
-        return mamposteria(m, 0.16, GRIS, (0.33, 0.3, 0.26), 1.0, 0.03, 0.3)
+        return mamposteria(m, 0.16, GRIS, getattr(D, 'JUNTA', (0.33, 0.3, 0.26)), 1.0, 0.03, 0.3)
     if m == 'losa':
         return mamposteria(m, 0.62, [(0.27, 0.24, 0.21), (0.36, 0.32, 0.27), (0.3, 0.28, 0.25)], (0.44, 0.39, 0.31), 1.0, 0.03, 0.25)
     if m == 'sillar':
@@ -232,6 +239,10 @@ def material(m):
 
 
 def pasto(N):
+    if D.CESPED:
+        # mown lawn: even and bright
+        c = N.rampa(N.ruido(0.05, 5), (0.32, (0.1, 0.155, 0.02)), (0.68, (0.17, 0.2, 0.034)))
+        return N.mezcla(0.4, c, N.rampa(N.ruido(5, 6), (0.3, (0.34,) * 3), (0.7, (0.68,) * 3)), 'OVERLAY')
     c = N.rampa(N.ruido(0.09, 6), (0.32, (0.06, 0.082, 0.022)), (0.5, (0.1, 0.118, 0.034)), (0.68, (0.18, 0.165, 0.065)))
     c = N.mezcla(0.55, c, N.rampa(N.ruido(5, 6), (0.3, (0.3,) * 3), (0.7, (0.72,) * 3)), 'OVERLAY')
     # dry patches
@@ -265,12 +276,13 @@ def ondas(X, Y, semilla):
 
 def terreno():
     # fine grid in the middle, coarse outside
-    eje = lambda a, b, c, d: np.concatenate([np.arange(a, b, 6.0), np.arange(b, c, 1.25), np.arange(c, d, 6.0)])
-    xs, ys = eje(-470, -280, 285, 395), eje(-390, -185, 325, 490)
+    ex, ey, g, h = D.EJES
+    eje = lambda a, b, c, d: np.concatenate([np.arange(a, b, g), np.arange(b, c, h), np.arange(c, d, g)])
+    xs, ys = eje(*ex), eje(*ey)
     X_, Y_ = np.meshgrid(xs, ys)
     Z = T.suelo(X_, Y_)
     fuera = np.clip(T.distancia(CLARO, X_, Y_) / 6, 0, 1)
-    Z = Z + ondas(X_, Y_, 3) * (0.12 + 1.6 * fuera)
+    Z = Z + ondas(X_, Y_, 3) * (0.05 if D.CESPED else 0.12 + 1.6 * fuera)
     ny, nx = Z.shape
     v = np.stack([X_, Y_, Z], -1).reshape(-1, 3)
     i = np.arange(ny * nx).reshape(ny, nx)
@@ -290,7 +302,7 @@ def terreno():
     return ob
 
 
-O = Obra('xochicalco', material)
+O = Obra(ID, material)
 for n in ('Terreno', 'Estructuras principales', 'Estructuras secundarias', 'Escalinatas', 'Plataformas', 'Muros', 'Vegetación', 'Rocas', 'Elementos decorativos', 'Materiales y referencias', 'Cámaras y luz'):
     O.coleccion(n)
 TIERRA = terreno()
@@ -298,13 +310,13 @@ X.todo(O)
 print('partes', len(O.partes), 'caras', sum(len(o.data.polygons) for o in O.partes), 'terreno', len(TIERRA.data.polygons))
 if not BLOQUE:
     import ambiente
-    ambiente.montar(O, TIERRA, T, azar)
+    ambiente.montar(O, TIERRA, T, D, azar)
 
 # ---------- light and cameras ----------
 sol = bpy.data.lights.new('Sol', 'SUN')
 sol.energy, sol.angle, sol.color = 5.2, math.radians(0.6), (1, 0.93, 0.82)
 so = bpy.data.objects.new('Sol', sol)
-so.rotation_euler = (math.radians(48), 0, math.radians(38))
+so.rotation_euler = (math.radians(48), 0, math.radians(getattr(D, 'SOL', 38)))
 O.coleccion('Cámaras y luz').objects.link(so)
 w = bpy.data.worlds.new('Cielo')
 esc.world = w
@@ -341,19 +353,8 @@ def camara(nombre, de, a, lente=28, orto=None):
     return ob
 
 
-camara('Cenital', (-10, 100, 600), (-10, 100, 0), orto=520)
-camara('Isométrica', (420, -420, 420), (10, 95, 5), orto=470)
-camara('General sur', (150, -250, 120), (20, 110, 5), 32)
-camara('General poniente', (-250, 20, 75), (10, 110, 8), 30)
-# same places as the reference photographs
-camara('Foto 27, Gran Pirámide', (48.4, -58, 2.2), (52, 0, 7.4), 26.5)
-camara('Foto 09, plaza desde la pirámide', (60, 15.4, 10.4), (37, -34, 1), 26)
-camara('Foto 33, pirámide desde atrás', (27, 64, 18.0), (45, 44, 14.0), 26)
-camara('Templo de las Serpientes', (22, 133, 17.2), (38, 152, 17.6), 28)
-camara('Juego de Pelota Sur', (-48, -40, -6), (-95, -76, -24), 26)
-camara('Acrópolis', (16, 168, 17.4), (-30, 178, 19), 26)
-camara('Escalinatas del poniente', (-20, 6, 4.0), (0, 70, 9), 24)
-camara('Juego de Pelota Este', (116, 92, 15), (152, 122, 4), 26)
+for q in D.CAMARAS:
+    camara(*q)
 esc.camera = bpy.data.objects['Cenital']
 
 esc.render.engine = 'CYCLES'

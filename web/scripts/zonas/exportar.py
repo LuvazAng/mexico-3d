@@ -1,8 +1,8 @@
-"""Light version of Xochicalco for the map viewer.
+"""Light version of a zone for the map viewer.
 
-  blender -b --factory-startup -P exportar.py          (then: node ../monumentos/empacar.mjs xochicalco)
+  blender -b --factory-startup -P exportar.py -- todo --zona xochicalco   (then: node ../monumentos/empacar.mjs xochicalco)
 
-Writes public/morelos/monumentos/xochicalco/: lod0.glb, lod1.glb (not compressed yet), campo.png (height of what one
+Writes public/morelos/monumentos/<id>/: lod0.glb, lod1.glb (not compressed yet), campo.png (height of what one
 walks on, to go around on foot) and zona.json (trees and what the viewer needs to place it all).
 The stones are drawn by the shader of the viewer; here they are only faces with the name of their material.
 """
@@ -22,19 +22,19 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 import obra
 import ambiente
-import xochicalco_obra as X
-import xochicalco_terreno as T
-from construir_datos import CLARO, SENDAS, lineas
+import zona
 
-ID = 'xochicalco'
+ID, T, D = zona.cargar()
+X = zona.obra(ID)
+CLARO, SENDAS, lineas = D.CLARO, D.SENDAS, D.lineas
 SALIDA = os.path.normpath(os.path.join(AQUI, '../../public/morelos/monumentos', ID))
 os.makedirs(SALIDA, exist_ok=True)
-BORDE = 20          # metres of ground kept around the cleared area
+BORDE = D.BORDE
 BASE = T.DATUM - 60  # the model stands on this height, so that nothing in it is near y = 0
 COLOR = {'piedra': ('mampuesto', '#b3a692'), 'ruina': ('mampuesto-ruina', '#a89b87'), 'encalada': ('mampuesto-encalado', '#d3ccbd'), 'peldano': ('escalon', '#978b7a'),
          'sillar': ('sillar', '#aca293'), 'relieve': ('relieve', '#b5a48f'), 'aplanado': ('encalado', '#ddd6c8'), 'estuco': ('encalado', '#ddd6c8'), 'piso': ('piso-antiguo', '#aba293'),
          'empedrado': ('empedrado', '#ab9f8b'), 'losa': ('empedrado', '#ab9f8b'), 'estela': ('estela', '#cdc3b1'), 'negro': ('vano', '#3a332c'), 'agua': ('agua', '#6b8a7c'),
-         'pasto': ('hierba', '#8aa163'), 'suelo': ('hierba', '#8aa163'), 'tierra': ('sendero', '#c2ab86')}
+         'pasto': ('hierba', '#8aa163'), 'suelo': ('hierba', '#8aa163'), 'tierra': ('sendero', '#c2ab86'), **D.COLORES}
 NOMBRES = list(dict(COLOR.values()))
 TONO = dict(COLOR.values())
 
@@ -110,6 +110,9 @@ def terreno(paso):
     for _, _, P in T.NIVELES:
         linea(anillo(P, -0.35, paso))
         linea(anillo(P, 0.35, paso))
+    if BORDE < 5:
+        # a fenced zone ends in a straight line
+        linea(anillo(CLARO, BORDE, paso))
     for P, w in SENDAS:
         # the outline of the path, a little uneven
         izq, der = [], []
@@ -124,7 +127,7 @@ def terreno(paso):
                 izq.append((x + nx * k1, y + ny * k1))
                 der.append((x - nx * w * (.55 + .12 * math.sin(y * .8 - x)), y - ny * w * (.55 + .12 * math.sin(y * .8 - x))))
         linea(izq + der[::-1])
-    gx, gy = np.meshgrid(np.arange(-300, 300, paso * 1.5), np.arange(-215, 350, paso * 1.5))
+    gx, gy = np.meshgrid(np.arange(*D.CAJA[:2], paso * 1.5), np.arange(*D.CAJA[2:], paso * 1.5))
     r = np.random.default_rng(3)
     gx, gy = gx + r.uniform(-.25, .25, gx.shape) * paso, gy + r.uniform(-.25, .25, gy.shape) * paso
     k = T.distancia(CLARO, gx, gy) < BORDE + paso * 2
@@ -292,7 +295,7 @@ def nivel(ruta, celda, paso, talla):
     arbol = BVHTree.FromPolygons(todo_v.tolist(), todo_f.tolist())
     P, N, M = np.vstack([P, v[f].reshape(-1, 3)]), np.vstack([N, vn[f].reshape(-1, 3)]), np.concatenate([M, np.repeat(m, 3)])
     A = np.full(len(P), np.nan)
-    if talla:
+    if talla and hasattr(O, 'serp'):
         p, n, mm, a = tallado(O, talla)
         P, N, M, A = np.vstack([P, p]), np.vstack([N, n]), np.concatenate([M, mm]), np.concatenate([A, a])
     return escribir(ruta, P, N, M, A, arbol), arbol
@@ -300,11 +303,11 @@ def nivel(ruta, celda, paso, talla):
 
 def campo(arbol):
     """height of what one steps on, every metre: red and green hold steps of 5 cm"""
-    x0, y0, nx, ny = -300, -205, 600, 550
+    x0, y0, nx, ny = D.CAMPO
     H = np.zeros((ny, nx), np.int64)
     X_, Y_ = np.meshgrid(x0 + np.arange(nx), y0 + np.arange(ny))
     d = T.distancia(CLARO, X_, Y_)
-    for j, i in zip(*np.where(d < BORDE - 3)):
+    for j, i in zip(*np.where(d < BORDE - min(3, BORDE / 2))):
         q = arbol.ray_cast(Vector((x0 + i + .01, y0 + j + .01, 200)), Vector((0, 0, -1)))[0]
         if q:
             H[j, i] = round((q.z + T.DATUM - BASE) * 20) + 1
@@ -325,7 +328,11 @@ def campo(arbol):
 
 def arboles():
     """the single trees seen from the air, and the first rows of the woods; the map plants the rest"""
-    L = [[x, y, h] for x, y, h, _ in ambiente.SUELTOS]
+    L = [[x, y, h] for x, y, h, _ in D.SUELTOS]
+    if not D.MONTE[4]:
+        q = np.array(L)
+        z = T.suelo(q[:, 0], q[:, 1]) + T.DATUM
+        return [round(float(v), 1) for a, b in zip(q, z) for v in (a[0], a[1], b, a[2])]
     r = np.random.default_rng(939)
     x, y = r.uniform(-300, 300, 24000), r.uniform(-215, 350, 24000)
     d = T.distancia(CLARO, x, y)
@@ -346,7 +353,7 @@ if __name__ == '__main__':
     if cual in ('todo', '0'):
         print(nivel(os.path.join(SALIDA, 'lod0.glb'), 1000, 13, 0)[0])
     if cual in ('todo', '1'):
-        nombres, arbol = nivel(os.path.join(SALIDA, 'lod1.glb'), 3.0, 5, 46000)
+        nombres, arbol = nivel(os.path.join(SALIDA, 'lod1.glb'), *getattr(D, 'FINO', (3.0, 5)), 46000)
         c = campo(arbol)
         a = arboles()
         json.dump({'base': BASE, 'campo': c, 'arboles': a}, open(os.path.join(SALIDA, 'zona.json'), 'w'), separators=(',', ':'))

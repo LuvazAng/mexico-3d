@@ -4,11 +4,11 @@
   "name": "Zona arqueológica de Teopanzolco",
   "city_id": "morelos",
   "center": [
-    -99.222113,
-    18.930536
+    -99.222143,
+    18.930559
   ],
-  "height_m": 9.4,
-  "height_source": "https://commons.wikimedia.org/wiki/File:Teopanzolco_(cropped).jpg",
+  "height_m": 10,
+  "height_source": "https://revistas.inah.gob.mx/index.php/eltlacuache/issue/download/2743/3005",
   "author": "Luis Vazquez",
   "license": "MIT",
   "units": "m",
@@ -21,7 +21,10 @@
     "_PANEL"
   ],
   "panels": {
-    "0": "mamposteria",
-    "22": "piedra-oscura"
+    "1": "basalto",
+    "2": "escalon-basalto",
+    "3": "piso-antiguo",
+    "4": "empedrado-basalto",
+    "5": "hierba"
   }
 }

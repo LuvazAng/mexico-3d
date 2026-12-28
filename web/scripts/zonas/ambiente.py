@@ -27,7 +27,7 @@ def guarda(O, padre, nombre):
 
 
 # ---------- stones ----------
-def piedras(O, azar):
+def piedras(O, azar, D):
     c = guarda(O, 'Rocas', 'Piezas: cantos')
     for k in range(7):
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.5)
@@ -50,7 +50,7 @@ def piedras(O, azar):
     ng = bpy.data.node_groups.new('Mampostería', 'GeometryNodeTree')
     ng.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
     ng.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
-    for n, v in (('Separación', 0.185), ('Tamaño', 0.3), ('Densidad', 60.0)):
+    for n, v in zip(('Separación', 'Tamaño', 'Densidad'), getattr(D, 'CANTOS', (0.185, 0.3, 60.0))):
         q = ng.interface.new_socket(n, in_out='INPUT', socket_type='NodeSocketFloat')
         q.default_value = float(v)
     N, L = ng.nodes, ng.links
@@ -121,14 +121,14 @@ def hierba(O):
             q.show_viewport = False
 
 
-def desgaste(O):
+def desgaste(O, D):
     """edges lose their line: every vertex moves a few centimetres, more towards the tops"""
     for ob in O.partes:
         me = ob.data
         if ob.name.startswith('Templo de las Serpientes') or 'Estela' in ob.name and 'Altar' not in ob.name:
             k = 0.012
         else:
-            k = 0.07
+            k = getattr(D, 'DESGASTE', 0.07)
         v = np.zeros(len(me.vertices) * 3, np.float32)
         me.vertices.foreach_get('co', v)
         v = v.reshape(-1, 3)
@@ -355,16 +355,7 @@ def siembra(O, padre, nombre, piezas, P, S, azar):
     return ob
 
 
-# trees that stand inside the cleared area, read from the aerial photograph: x, y, height, kind
-SUELTOS = [(50, 118, 9.5, 2), (24, 118, 7.5, 1), (17, 208, 7, 1), (50, 174, 5.5, 0), (80, 67, 6, 1), (76, 33, 5, 0), (17, 52.6, 5.5, 1), (22, 25, 5, 0), (95, 33, 7, 1), (97, 17, 6, 1), (100, 121, 7, 1), (-24, 170, 6.5, 2),
-           (-31, 133, 6, 2), (-19, 93, 5, 0), (-6, 100, 5.5, 1), (-3, 95, 5, 0), (60, -60.4, 6.5, 1), (50, -76, 6, 1), (97.4, -71, 6.5, 1), (85, -55, 4.5, 0), (-35, 2, 9, 2), (124, -4, 9, 2), (124, -27, 9, 2), (66, 158, 5, 0), (43, 206, 5, 1), (44, 201, 4, 0),
-           (99, 199, 6, 1), (13, 289, 7.5, 1), (23, 274, 5.5, 0), (49, 255, 5.5, 1), (75, 222, 7, 2), (67, 227, 5, 1), (-12, 262, 8, 0), (-16, 273, 6, 1), (-9, 275, 5.5, 1), (-19, 281, 5, 0), (25, 226, 6, 1), (-10, 24, 4.5, 0), (-32, 27, 4.5, 0),
-           (-72, -92, 6, 2), (-95, -107, 6, 1), (-76, -107, 5.5, 1), (-109, -88, 4.5, 0), (-86, -92, 5.5, 0), (-143, -114, 8.5, 2), (-114, -115, 8.5, 2), (-78, -124, 8, 2), (-243, -153, 9, 2), (-202, -122, 6, 1), (-237, -128, 5, 0), (-225, -122, 5, 0),
-           (187, 122, 7, 2), (196, 104, 7, 2), (219, 112, 5, 0), (238, 116, 5, 0), (247, 92, 5, 1), (232, 100, 5, 0), (178, 112, 7, 2), (162, 87, 6, 2)]
-
-
-def vegetacion(O, TIERRA, T, azar):
-    import construir_datos as D
+def vegetacion(O, TIERRA, T, D, azar):
     rojo, gris = corteza('corteza de cuajiote', (0.3, 0.13, 0.075)), corteza('corteza gris', (0.19, 0.16, 0.13))
     h1, h2, h3 = hoja_mat('follaje claro', (0.085, 0.125, 0.026), (0.16, 0.175, 0.045)), hoja_mat('follaje medio', (0.05, 0.1, 0.018), (0.12, 0.155, 0.03)), hoja_mat('follaje oscuro', (0.03, 0.075, 0.014), (0.07, 0.12, 0.024))
     ca, cb, cg, cp = (guarda(O, 'Vegetación', 'Piezas: ' + n) for n in ('árboles', 'arbustos', 'pastos', 'especies sueltas'))
@@ -373,6 +364,7 @@ def vegetacion(O, TIERRA, T, azar):
              arbol('Amate', azar, gris, h3, 8, 7.4, False, 2.0, 19000, 0.2, 6),
              arbol('Copal', azar, gris, h1, 4.6, 4.8, False, 1.3, 9000, 0.18, 5),
              arbol('Cazahuate', azar, gris, h2, 5.4, 5.2, False, 1.5, 10000, 0.19, 5)]
+    tipos += [arbol(*q[:1], azar, corteza('corteza de ' + q[0].lower(), q[1]), hoja_mat('follaje de ' + q[0].lower(), *q[2]), *q[3:]) for q in getattr(D, 'ESPECIES', ())]
     for o in tipos:
         ca.objects.link(o)
     for k in range(3):
@@ -397,12 +389,14 @@ def vegetacion(O, TIERRA, T, azar):
             arbol_bvh = BVHTree.FromObject(TIERRA, bpy.context.evaluated_depsgraph_get())
         return np.array([(arbol_bvh.ray_cast(Vector((x, y, 300)), Vector((0, 0, -1)))[0] or Vector((0, 0, 0))).z for x, y in zip(X, Y)])
     arbol_bvh = None
-    X, Y = puntos(24000, -465, -385, 390, 485, False, 2.5)
+    x0, y0, x1, y1, n = D.MONTE
+    X, Y = puntos(n, x0, y0, x1, y1, False, 2.5)
     siembra(O, 'Vegetación', 'Selva baja', ca, np.stack([X, Y, suelo(X, Y)], 1), r.uniform(0.55, 1.05, len(X)), azar)
-    X, Y = puntos(24000, -465, -385, 390, 485, False, 0.3)
+    X, Y = puntos(n, x0, y0, x1, y1, False, 0.3)
     siembra(O, 'Vegetación', 'Matorral', cb, np.stack([X, Y, suelo(X, Y)], 1), r.uniform(0.6, 1.5, len(X)), azar)
     # grass only on the ground: not under the buildings
-    X, Y = puntos(420000, -275, -180, 270, 318, True, 0.0)
+    x0, y0, x1, y1, n = D.PASTO
+    X, Y = puntos(n, x0, y0, x1, y1, True, 0.0)
     ocupado = np.zeros(len(X), bool)
     dg = bpy.context.evaluated_depsgraph_get()
     from mathutils.bvhtree import BVHTree
@@ -419,28 +413,29 @@ def vegetacion(O, TIERRA, T, azar):
             if q and q.z > z[k] - 0.05:
                 ocupado[k] = True
     X, Y, z = X[~ocupado], Y[~ocupado], z[~ocupado]
-    siembra(O, 'Vegetación', 'Pasto', cg, np.stack([X, Y, z], 1), r.uniform(0.7, 1.5, len(X)), azar)
+    siembra(O, 'Vegetación', 'Pasto', cg, np.stack([X, Y, z], 1), r.uniform(0.7, 1.5, len(X)) * (0.45 if D.CESPED else 1), azar)
     # single trees, one by one
-    q = np.array(SUELTOS, float)
+    q = np.array(D.SUELTOS, float)
     zs = suelo(q[:, 0], q[:, 1])
-    for k, (x, y, h, t) in enumerate(SUELTOS):
+    for k, (x, y, h, t) in enumerate(D.SUELTOS):
         base = tipos[t]
         ob = bpy.data.objects.new(f'Árbol {k + 1:02d}, {base.name.split(" (")[0].lower()}', base.data)
-        ob.location, ob.scale = (x, y, zs[k]), (h / (5, 7, 8)[t],) * 3
+        ob.location, ob.scale = (x, y, zs[k]), (h / ((5, 7, 8, 4.6, 5.4) + tuple(q[3] for q in getattr(D, 'ESPECIES', ())))[t],) * 3
         ob.rotation_euler = (0, 0, azar.uniform(0, 6.28))
         O.coleccion('Vegetación').objects.link(ob)
     # loose stones fallen near the walls
-    X, Y = puntos(2600, -275, -180, 270, 318, True, 0.0)
+    X, Y = puntos(120 if D.CESPED else 2600, x0, y0, x1, y1, True, 0.0)
     cr = bpy.data.collections['Piezas: cantos']
     siembra(O, 'Rocas', 'Piedras sueltas', cr, np.stack([X, Y, suelo(X, Y)], 1), r.uniform(0.12, 0.5, len(X)) , azar)
 
 
-def montar(O, TIERRA, T, azar):
-    desgaste(O)
-    piedras(O, azar)
-    relieves(O)
-    estela(O)
-    vegetacion(O, TIERRA, T, azar)
+def montar(O, TIERRA, T, D, azar):
+    desgaste(O, D)
+    piedras(O, azar, D)
+    if hasattr(O, 'serp'):
+        relieves(O)
+        estela(O)
+    vegetacion(O, TIERRA, T, D, azar)
     hierba(O)
     # the pieces are only for instancing
     for n in ('Piezas: cantos', 'Piezas: árboles', 'Piezas: arbustos', 'Piezas: pastos', 'Piezas: especies sueltas'):
