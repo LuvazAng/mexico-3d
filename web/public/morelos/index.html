@@ -481,36 +481,56 @@
         if (vista.zoom < CERCANO) alza = 0
         else if (vista.zoom < z0) alza = Math.max(0, alza * Math.min(1, (vista.zoom - CERCANO) / Math.max(.01, z0 - CERCANO)))
       }
-      let meta = null, metaEn = 0
+      const separacion = (a, b) => Math.hypot((a.lng - b.lng) * Math.cos(a.lat * Math.PI / 180), a.lat - b.lat) * 110650
       const apuntar = punto => {
-        const s = ciudad?.sitioDe(punto)
-        if (s) return s
-        const c = map.unproject(punto)
-        return { centro: c, alto: map.queryTerrainElevation(c) ?? map.getCenterElevation() }
+        const s = ciudad?.sitioDe(punto), c = map.getCenter(), centro = s?.centro ?? map.unproject(punto)
+        // pointing at the hills or the sky must not carry the view away: the goal stays within reach
+        const lejos = separacion(c, centro), tope = Math.max(60, 40075017 * Math.cos(c.lat * Math.PI / 180) / 512 / 2 ** map.getZoom() * map.getContainer().clientHeight * 4)
+        const q = Math.min(1, tope / Math.max(.001, lejos)), y = map.getCenterElevation()
+        if (q < 1) { centro.lng = c.lng + (centro.lng - c.lng) * q; centro.lat = c.lat + (centro.lat - c.lat) * q }
+        return { centro, alto: s ? y + (s.alto - y) * q : map.queryTerrainElevation(centro) ?? y }
       }
-      const acercar = (punto, factor, nueva) => {
-        if (nueva) meta = apuntar(punto)
-        const z0 = map.getZoom(), zoom = Math.min(MAX_ZOOM, z0 + Math.log2(factor)), k = 2 ** (z0 - zoom), c = map.getCenter()
-        const center = new maplibregl.LngLat(meta.centro.lng + (c.lng - meta.centro.lng) * k, meta.centro.lat + (c.lat - meta.centro.lat) * k)
-        const piso = map.queryTerrainElevation(center) ?? map.getCenterElevation(), vista = { zoom }
-        if (k < 1) alza = Math.max(0, meta.alto + (map.getCenterElevation() - meta.alto) * k - piso)
-        else cerca(vista, z0)
+      const acercar = niveles => {
+        // at the closest zoom the view still moves on towards what is pointed at
+        const z0 = map.getZoom(), zoom = Math.max(map.getMinZoom(), Math.min(MAX_ZOOM, z0 + niveles)), k = 2 ** (niveles > 0 ? -niveles : z0 - zoom), c = map.getCenter()
+        // moving away keeps the place in the middle, or under the pointer when seen from above
+        const hacia = meta && (k < 1 || (zoom < CERCANO && map.getPitch() < 45))
+        const center = hacia ? new maplibregl.LngLat(meta.centro.lng + (c.lng - meta.centro.lng) * k, meta.centro.lat + (c.lat - meta.centro.lat) * k) : c
+        if (k < 1 && zoom >= CERCANO) alza = Math.max(0, meta.alto + (map.getCenterElevation() - meta.alto) * k - (map.queryTerrainElevation(center) ?? map.getCenterElevation()))
+        else cerca({ zoom }, z0)
         saltar({ center, zoom, alza })
       }
+      // each notch adds to what is left to travel, and every frame covers part of it
+      let meta = null, metaEn = 0, falta = 0, rodando = 0, cuadro = 0
+      const parar = () => { cancelAnimationFrame(rodando); rodando = falta = 0 }
+      const rodar = ahora => {
+        const parte = Math.abs(falta) < .004 ? falta : falta * (1 - Math.exp(-Math.min(60, Math.max(8, ahora - cuadro)) / 60))
+        cuadro = ahora
+        falta -= parte
+        acercar(parte)
+        rodando = falta ? requestAnimationFrame(rodar) : 0
+      }
       map.getCanvasContainer().addEventListener('wheel', e => {
-        if (andando() || map.getZoom() < CERCANO || !relieve) return
-        const z = map.getZoom(), d = e.deltaY * (e.deltaMode === 1 ? 40 : 1), f = 2 ** Math.max(-.6, Math.min(.6, -d / 320))
-        if (f < 1 && z + Math.log2(f) < CERCANO) return // back to the map's own zoom
+        if (andando()) return parar()
+        const d = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1), n = Math.max(-.6, Math.min(.6, -d * (e.ctrlKey ? 3 : 1) / 320))
+        if (!n) return
         e.preventDefault()
         e.stopImmediatePropagation()
-        detener()
-        const r = map.getContainer().getBoundingClientRect(), ahora = performance.now()
-        acercar([e.clientX - r.left, e.clientY - r.top], f, ahora - metaEn > 250)
+        const r = map.getContainer().getBoundingClientRect(), ahora = performance.now(), x = e.clientX - r.left, y = e.clientY - r.top
+        if ((!meta || ahora - metaEn > 250 || Math.hypot(x - meta.x, y - meta.y) > 12 || falta * n < 0)) meta = { ...apuntar([x, y]), x, y }
         metaEn = ahora
+        falta = Math.max(-1.5, Math.min(1.5, falta * n < 0 ? n : falta + n)) // turning the wheel back answers at once
+        if (!rodando) { cuadro = ahora; rodando = requestAnimationFrame(rodar) }
       }, { capture: true, passive: false })
+      // the note of a place lies over the map: the wheel goes through it
+      map.getContainer().addEventListener('wheel', e => {
+        if (!e.target.closest?.('.maplibregl-popup')) return
+        e.preventDefault()
+        map.getCanvas().dispatchEvent(new WheelEvent('wheel', e))
+      }, { passive: false })
       // same height over the ground while dragging, turning or pinching
       const alPellizco = vista => {
-        if (andando() || vuelo || (!alza && !pellizco)) return {}
+        if (andando() || vuelo || rodando || (!alza && !pellizco)) return {}
         const piso = map.queryTerrainElevation(vista.center)
         if (piso === null) return {}
         if (pellizco) {
@@ -532,7 +552,11 @@
       map.on('moveend', () => { if (!andando() && !alza && !vuelo && !pellizco && !map.getCenterClampedToGround()) map.setCenterClampedToGround(true) })
       // jumpTo looks the ground up at a fractional zoom, gets 0 m and requests no tiles, so it needs the height
       const saltar = ({ alza: sube = 0, ...vista }) => { alza = sube; const y = map.queryTerrainElevation(vista.center); map.setCenterClampedToGround(!sube); map.jumpTo({ ...vista, elevation: y === null ? map.getCenterElevation() : y + sube }) }
-      const detener = () => { cancelAnimationFrame(vuelo); vuelo = 0 }
+      // a drag that starts before the ground arrives would end 1500 m higher, at another zoom
+      let previo = null
+      map.on('dragstart', () => { previo = map.getCenterElevation() ? null : map.getZoom() })
+      map.on('moveend', () => { const zoom = previo; previo = null; if (zoom !== null && Math.abs(map.getZoom() - zoom) > .05) saltar({ center: map.getCenter(), zoom }) })
+      const detener = e => { cancelAnimationFrame(vuelo); vuelo = 0; if (e?.type !== 'wheel') parar() }
       const volar = destino => {
         if (!relieve) { pendiente = destino; return }
         detener()
