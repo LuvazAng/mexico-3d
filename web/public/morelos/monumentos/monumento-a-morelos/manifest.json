@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "monumento-a-morelos",
+  "name": "Monumento a José María Morelos",
+  "city_id": "morelos",
+  "center": [
+    -99.2336,
+    18.920863
+  ],
+  "height_m": 5.5,
+  "height_source": "https://commons.wikimedia.org/wiki/File:Montaje_de_Cuernavaca.jpg",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "2": "cantera-gris",
+    "22": "piedra-oscura"
+  }
+}

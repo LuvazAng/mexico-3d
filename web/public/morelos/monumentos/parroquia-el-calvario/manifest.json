@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "id": "parroquia-el-calvario",
+  "name": "Parroquia de San José El Calvario",
+  "city_id": "morelos",
+  "center": [
+    -99.238149,
+    18.929
+  ],
+  "height_m": 28.6,
+  "height_source": "https://commons.wikimedia.org/wiki/File:Calvario_de_Cuernavaca_-_panoramio.jpg",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "0": "mamposteria",
+    "1": "cantera",
+    "2": "cantera-gris",
+    "8": "blanco",
+    "13": "azotea",
+    "15": "vano",
+    "16": "vidrio",
+    "17": "madera",
+    "18": "herreria"
+  }
+}

@@ -7,6 +7,7 @@
     <title>Morelos 3D · México 3D</title>
     <link rel="icon" href="../marca.svg">
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+    <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }</script>
     <style>
       @font-face {
         font-family: Manrope;
@@ -28,7 +29,7 @@
         pointer-events: none;
       }
       header a, header .back, header .lang-switcher { pointer-events: auto }
-      .header-right { display: flex; align-items: center; gap: 12px; margin-right: 38px }
+      .header-right { display: flex; align-items: center; gap: 12px }
       .lang-switcher {
         display: inline-flex; align-items: center; gap: 2px;
         background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.35); border-radius: 7px;
@@ -60,7 +61,6 @@
         background: rgba(250,248,244,.95); border: 1px solid var(--line); border-radius: 10px;
         padding: 14px 16px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.25);
       }
-      #legend h2 { margin: 0 0 8px; font-size: 14px; color: var(--wine) }
       #legend p { margin: 0 0 8px; color: #46433d }
       #legend ul.key { margin: 0 0 10px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px }
       #legend ul.key li { display: flex; align-items: center; gap: 8px }
@@ -75,11 +75,6 @@
       #munis button span.n { color: #6b665c; font-variant-numeric: tabular-nums }
       #legend .source { display: block; font-size: 11.5px; color: #6b665c; border-top: 1px solid var(--line); padding-top: 8px }
       #legend .source a { text-decoration: underline; text-underline-offset: 2px }
-      #stats {
-        position: fixed; right: 18px; bottom: 18px; z-index: 2;
-        background: rgba(250,248,244,.95); border: 1px solid var(--line); border-radius: 10px;
-        padding: 10px 14px; font-size: 12.5px; color: #46433d; text-align: right;
-      }
       #stats strong { color: var(--ink); font-size: 13px }
       #loading {
         position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
@@ -107,7 +102,76 @@
       #legend ul#key li { min-width: 0 }
       #legend ul#key li span:not(.swatch) { min-width: 0; overflow-wrap: anywhere }
       #modos { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; font-size: 12.5px }
-      #calle { font: inherit; font-weight: 750; color: #faf8f4; background: var(--wine); border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer }
+      .maplibregl-ctrl-top-right { top: 66px }
+      #monumentos { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px }
+      #monumentos summary { cursor: pointer; font-weight: 750; color: var(--wine) }
+      #monumentos ul { margin: 6px 0 0; padding: 0; list-style: none; max-height: 210px; overflow-y: auto }
+      #monumentos button { all: unset; display: block; box-sizing: border-box; width: 100%; padding: 5px 6px; border-radius: 6px; font-size: 12.5px; line-height: 1.3; cursor: pointer }
+      #monumentos button:hover, #monumentos button:focus-visible { background: rgba(139,34,67,.1); color: var(--wine) }
+      #legend button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px }
+      #calle { font: inherit; font-weight: 750; color: #faf8f4; background: var(--wine); border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer; margin: 0 0 10px }
+      #legend .cabeza { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; font-size: 14px; font-weight: 750; color: var(--wine); cursor: pointer }
+      #legend .cabeza::after { content: ''; width: 8px; height: 8px; margin: 0 4px; border: solid; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg) }
+      #legend .cabeza[aria-expanded=false]::after { transform: translateY(2px) rotate(225deg) }
+      #legend .cabeza + div { margin-top: 8px }
+      #legend .cabeza[aria-expanded=false] + div { display: none }
+      /* free view: only the map and its controls */
+      .libre header, .libre #legend, .libre #search { display: none }
+      .libre .maplibregl-ctrl-top-right { top: 0 }
+      .maplibregl-ctrl-group button.propio { display: grid; place-items: center; color: #333 }
+      .maplibregl-ctrl-group button.propio svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+      .maplibregl-ctrl-group button[aria-pressed=true] { background: var(--wine); color: #faf8f4 }
+      .maplibregl-ctrl-group button.propio[aria-pressed=true]:not(:disabled):hover { background: #74193a }
+      /* free mode */
+      [hidden] { display: none !important }
+      #calle:disabled { opacity: .6; cursor: default }
+      .caminando header, .caminando #legend, .caminando #search { display: none }
+      .caminando .maplibregl-ctrl-top-right { top: 0 }
+      .caminando .maplibregl-ctrl-top-right .maplibregl-ctrl:first-child, .caminando .maplibregl-ctrl-scale { display: none }
+      .caminando #map { touch-action: none }
+      .caminando .maplibregl-canvas-container { cursor: grab }
+      #hud { display: none; position: fixed; top: 12px; left: 12px; z-index: 3; max-width: min(330px, calc(100vw - 76px)); pointer-events: none }
+      .caminando #hud { display: block }
+      .caminando.libre #hud { display: none }
+      #hud .barra { display: flex; align-items: flex-start; gap: 8px; pointer-events: auto }
+      #salir, #gente, #platicar, #charla .sigue { font: 750 14px/1.3 Manrope, sans-serif; border-radius: 9px; border: 1px solid var(--line); background: rgba(250,248,244,.96); color: var(--ink) }
+      #salir { padding: 10px 14px; cursor: pointer }
+      #gente { flex: 1 }
+      #gente summary { padding: 10px 14px; cursor: pointer; white-space: nowrap }
+      #gente ul { max-height: 46vh; padding: 0 6px 6px }
+      .lista-personajes { margin: 6px 0 0; padding: 0; list-style: none; overflow-y: auto }
+      #legend .lista-personajes { max-height: 210px }
+      #legend #panel > details { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px }
+      #legend #panel > details summary { cursor: pointer; font-weight: 750; color: var(--wine) }
+      .lista-personajes button { all: unset; display: block; box-sizing: border-box; width: 100%; padding: 6px; border-radius: 6px; font-size: 12.5px; font-weight: 650; line-height: 1.3; cursor: pointer }
+      .lista-personajes button:hover, .lista-personajes button:focus-visible { background: rgba(139,34,67,.1); color: var(--wine) }
+      .lista-personajes small { display: block; font-weight: 550; color: #6b665c }
+      #hud .ayuda { margin: 8px 0 0; padding: 8px 12px; font-size: 12.5px; line-height: 1.45; color: #faf8f4; background: rgba(31,36,33,.72); border-radius: 9px }
+      .tactil { display: none }
+      #platicar { position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); z-index: 3; padding: 12px 20px; font-size: 15px; color: #faf8f4; background: var(--wine); border: 0; box-shadow: 0 6px 20px rgba(0,0,0,.3); cursor: pointer }
+      #charla { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100vw - 24px)); padding: 16px 18px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 34px rgba(0,0,0,.35) }
+      #charla .nombre { font-size: 17px; color: var(--wine) }
+      #charla .oficio { font-size: 12.5px; color: #6b665c }
+      #charla .dicho { margin: 8px 0; font-size: 16px; line-height: 1.5 }
+      #charla .fuente { margin: 0 0 10px; font-size: 12px; color: #6b665c }
+      #charla .pie { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+      #charla .hoja { font-size: 12.5px; color: #6b665c }
+      #charla .sigue { padding: 10px 16px; color: #faf8f4; background: var(--wine); border: 0; cursor: pointer }
+      #charla .cerrar { all: unset; position: absolute; top: 6px; right: 8px; width: 36px; height: 36px; text-align: center; font-size: 22px; line-height: 36px; cursor: pointer }
+      #charla button:focus-visible, #hud button:focus-visible, #hud summary:focus-visible, #platicar:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
+      #viaje { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; font-size: 15px; color: #faf8f4; background: var(--ink) }
+      #palanca { display: none; position: fixed; left: 24px; bottom: 44px; z-index: 3; width: 116px; height: 116px; border-radius: 50%; background: rgba(31,36,33,.38); border: 2px solid rgba(250,248,244,.7); touch-action: none; user-select: none; -webkit-user-select: none }
+      #palanca i { position: absolute; inset: 32px; border-radius: 50%; background: rgba(250,248,244,.92); pointer-events: none }
+      @media (pointer: coarse) {
+        .caminando #palanca { display: block }
+        .teclado { display: none }
+        .tactil { display: inline }
+        #platicar { left: auto; right: 16px; bottom: 80px; transform: none }
+      }
+      @media (max-width: 700px) {
+        #legend { left: 10px; right: 10px; bottom: 44px; width: auto; max-width: none; max-height: 34vh; overflow-y: auto }
+        #monumentos ul { max-height: 130px }
+      }
     </style>
   </head>
   <body>
@@ -129,8 +193,19 @@
       </div>
     </header>
     <div id="legend">
-      <h2 data-i18n="legendHeading">Atlas de Morelos</h2>
+      <button type="button" class="cabeza" aria-expanded="true" aria-controls="panel" data-i18n="legendHeading">Atlas de Morelos</button>
+      <div id="panel">
       <p data-i18n="legendIntro">Edificios y calles de los 36 municipios sobre relieve real. Acércate o elige un municipio para ver los edificios.</p>
+      <p id="stats"></p>
+      <button type="button" id="calle" disabled data-i18n="freeEnter">Modo libre: camina y platica</button>
+      <details id="monumentos" open>
+        <summary data-i18n="monumentsHeading">Monumentos de Cuernavaca</summary>
+        <ul></ul>
+      </details>
+      <details>
+        <summary><span data-i18n="charactersHeading">Personajes con datos curiosos</span> (<span class="cuenta">0</span>)</summary>
+        <ul class="lista-personajes" lang="es-MX"></ul>
+      </details>
       <div id="capas">
         <label><input type="checkbox" data-group="verde" checked> <span data-i18n="layerVerde">Parques y bosques</span></label>
         <label><input type="checkbox" data-group="agua" checked> <span data-i18n="layerAgua">Agua</span></label>
@@ -138,29 +213,59 @@
         <label><input type="checkbox" data-group="volumen" checked> <span data-i18n="layerVolumen">Edificios</span></label>
       </div>
       <div id="modos">
-        <button type="button" id="calle">Modo calle</button>
         <label><input type="checkbox" id="movimiento" checked> <span data-i18n="movingCars">Autos en movimiento (simulados)</span></label>
       </div>
       <ul class="key" id="key"></ul>
-      <p><small data-i18n="disclaimer">Ambientación ilustrativa, no levantada en sitio: árboles, autos, agua animada, ventanas, techos, gradas, campanarios y cruces. El Palacio de Cortés es un modelo aproximado.</small></p>
+      <p><small data-i18n="disclaimer">Los monumentos son modelos propios hechos a partir de fotografías y de la planta de OpenStreetMap; salvo donde se indica, sus alturas son estimadas. En los parques, los andadores, las fuentes y los árboles registrados salen de OpenStreetMap; donde no hay registro, los árboles son ilustrativos. Los personajes son inventados, pero cada dato que cuentan lleva su fuente. Setos, flores, autos, ventanas, colores de casas y tinacos son ambientación.</small></p>
       <ul id="munis"></ul>
       <span class="source">Datos: &copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a> (ODbL) y <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> (incluye huellas de Microsoft y Google Open Buildings) · relieve: <a href="https://github.com/tilezen/joerd">Tilezen Joerd</a> (dominio público / CC-BY) · <a href="https://github.com/LuvazAng/mexico-3d">código en GitHub</a></span>
+      </div>
     </div>
-    <div id="stats"></div>
+    <div id="hud">
+      <div class="barra">
+        <button type="button" id="salir" data-i18n="freeExit">Salir</button>
+        <details id="gente">
+          <summary><span data-i18n="charactersShort">Personajes</span>: <span class="cuenta">0</span></summary>
+          <ul class="lista-personajes" lang="es-MX"></ul>
+        </details>
+      </div>
+      <p class="ayuda"><span class="teclado"><b>WASD</b> <span data-i18n="helpWalk">o flechas para caminar,</span> <b>Shift</b> <span data-i18n="helpRun">para correr,</span> <b>E</b> <span data-i18n="helpTalk">para platicar. Arrastra para mirar y usa la rueda para acercarte.</span></span><span class="tactil" data-i18n="helpTouch">Palanca para caminar, arrastra para mirar.</span></p>
+    </div>
+    <button type="button" id="platicar" hidden></button>
+    <div id="palanca" aria-hidden="true"><i></i></div>
+    <section id="charla" role="dialog" aria-labelledby="quien" hidden>
+      <button type="button" class="cerrar" aria-label="Cerrar" data-i18n-aria-label="talkClose">&times;</button>
+      <strong class="nombre" id="quien"></strong> <span class="oficio" lang="es-MX"></span>
+      <p class="dicho" lang="es-MX" aria-live="polite"></p>
+      <p class="fuente"><span data-i18n="talkSource">Fuente:</span> <a target="_blank" rel="noopener" lang="es-MX"></a></p>
+      <div class="pie"><span class="hoja"></span><button type="button" class="sigue"></button></div>
+    </section>
+    <div id="viaje" role="status" hidden data-i18n="freeArriving">Llegando…</div>
     <div id="search"><input type="search" placeholder="Buscar escuela, parque, iglesia…" aria-label="Buscar lugar" data-i18n-placeholder="searchPlaceholder" data-i18n-aria-label="searchAriaLabel"><ul id="results"></ul></div>
     <script src="./i18n.js"></script>
     <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
     <script>
       const i18n = window.morelosI18n
-      const STATE_CENTER = [-99.05, 18.78]
+      const MORELOS = [[-99.495, 18.332], [-98.633, 19.132]] // the whole state
+      // room for what covers the map, so the state is centred in the part that can be seen
+      const margen = () => {
+        const alto = innerHeight, panel = document.querySelector('#legend').getBoundingClientRect()
+        if (document.body.classList.contains('libre')) return { top: 20, bottom: 30, left: 20, right: 50 }
+        return innerWidth <= 700 ? { top: 110, bottom: alto - panel.top + 8, left: 12, right: 12 } : { top: 66, bottom: 40, left: panel.right + 12, right: 56 }
+      }
+      // on a phone the open panel would cover the state
+      const cabeza = document.querySelector('#legend .cabeza')
+      const plegar = si => cabeza.setAttribute('aria-expanded', !si)
+      cabeza.onclick = () => plegar(cabeza.getAttribute('aria-expanded') === 'true')
+      if (innerWidth <= 700) plegar(true)
       maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile)
 
       const TIPOS = {
         escuela: ['Escuelas', '#4a78b5'], salud: ['Salud', '#c2474f'], culto: ['Templos', '#8b5a9f'],
         gobierno: ['Gobierno', '#8b2243'], cultura: ['Cultura e historia', '#c98a1b'], mercado: ['Mercados', '#d9702e'],
         comercio: ['Comercio', '#b98563'], transporte: ['Transporte', '#4f6d7a'], industria: ['Industria', '#6d6a75'],
-        verde: ['Parques y áreas verdes', '#9dbb74'], bosque: ['Bosque', '#86a86b'], deporte: ['Canchas', '#7fae7a'],
+        verde: ['Parques y áreas verdes', '#8fb062'], bosque: ['Bosque', '#7f9f5c'], deporte: ['Canchas', '#7fae7a'],
         panteon: ['Panteones', '#a9b59a'], plaza: ['Plazas', '#d8c9a8'], agua: ['Agua', '#7fb4cf'], montana: ['Cerros y cuevas', '#7a6a52'],
       }
       const color = fallback => ['match', ['get', 'tipo'], ...Object.entries(TIPOS).flatMap(([k, v]) => [k, v[1]]), fallback]
@@ -175,92 +280,156 @@
         { id: 'fondo', type: 'background', paint: { 'background-color': '#e7ddc8' } },
         { id: 'hillshade', type: 'hillshade', source: 'terrain', paint: { 'hillshade-exaggeration': .3 } },
       ]
-      sources.morelos = { type: 'vector', url: 'pmtiles://' + new URL('./morelos.pmtiles', location.href).href }
-      const calles = (id, classes, paint) => ({
-        id, type: 'line', source: 'morelos', 'source-layer': 'calles',
-        filter: ['in', ['get', 'class'], ['literal', classes]], paint,
+      sources.morelos = { type: 'vector', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>', url: 'pmtiles://' + new URL('./morelos.pmtiles', location.href).href }
+      // same file, own source: a tile waits for the label fonts, and streets should not wait with it
+      sources.nombres = { ...sources.morelos }
+      const calles = (id, classes, paint, minzoom = 0, punta = 'round') => ({
+        id, type: 'line', source: 'morelos', 'source-layer': 'calles', minzoom,
+        filter: ['in', ['get', 'class'], ['literal', classes]], layout: { 'line-cap': punta, 'line-join': 'round' }, paint,
       })
+      const MAYORES = ['primary', 'secondary', 'tertiary'], DE_CERCA = ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1]
       const tema = (id, type, sourceLayer, extra) => ({ id, type, source: 'morelos', 'source-layer': sourceLayer, ...extra })
       const agua = ['==', ['get', 'tipo'], 'agua']
+      // street widths in real metres: they scale with the buildings instead of staying fixed in pixels
+      const metros = (m, min) => ['interpolate', ['exponential', 2], ['zoom'], 9, min, 14, Math.max(min, m * .2215), 22, m * .2215 * 256]
+      const orilla = (menor, mayor) => { const m = ['match', ['get', 'class'], 'residential', menor, mayor]; return ['interpolate', ['exponential', 2], ['zoom'], 14, ['*', m, .2215], 22, ['*', m, .2215 * 256]] }
+      // places already named by their landmark label
+      const ajenos = ['!', ['in', ['get', 'nombre'], ['literal', ['Palace of Cortés, Cuernavaca', 'Museo De Hernan Cortez', 'Museo Regional Cuauhnahuac', 'Museo Regional de los Pueblos de Morelos', 'Catedral de la Asunción de María', 'Catedral de Cuernavaca', 'Templo y Ex Convento de Nuestra Señora de la Asunción', 'Templo de la Tercera Orden de San Francisco', 'Capilla del Carmen', 'Palacio de Gobierno', 'Teatro Ocampo', 'El Calvario', 'El Chapitel', 'Parroquia de San José El Calvario', 'Teopanzolco', 'Centro Cultural Teopanzolco', 'Fuente Magna', 'Parroquia de Nuestra Señora de Guadalupe (El Sagrario)', 'Museo Morelense de Arte Contemporáneo Juan Soriano']]]]
       layers.push(
-        tema('verde', 'fill', 'areas', { filter: ['!', agua], paint: { 'fill-color': color('#c9c4a8'), 'fill-opacity': .55 } }),
+        tema('verde', 'fill', 'areas', { filter: ['!', agua], paint: { 'fill-color': color('#c9c4a8'), 'fill-opacity': ['match', ['get', 'tipo'], ['verde', 'bosque', 'deporte', 'panteon'], .9, .22] } }),
         tema('agua', 'fill', 'areas', { filter: agua, paint: { 'fill-color': TIPOS.agua[1] } }),
-        tema('agua-rios', 'line', 'rios', { paint: { 'line-color': TIPOS.agua[1], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .8, 16, 4] } }),
-        calles('pedestres', ['pedestrian'], { 'line-color': '#cbb892', 'line-width': 2 }),
-        calles('calles-menores', ['residential', 'service'], { 'line-color': '#f4ede0', 'line-width': 2.2, 'line-opacity': .9 }),
-        calles('calles-mayores', ['primary', 'secondary', 'tertiary'], { 'line-color': '#fffaf0', 'line-width': 3.6, 'line-opacity': .95 }),
+        tema('agua-rios', 'line', 'rios', { paint: { 'line-color': TIPOS.agua[1], 'line-width': metros(5, .8) } }),
+        // sidewalk, kerb, asphalt and lane marks; ciudad-worker.js and ciudad.js repeat them next to parks
+        calles('banquetas', ['residential', ...MAYORES], { 'line-color': '#ddd2bf', 'line-width': orilla(9.7, 14), 'line-opacity': DE_CERCA }, 14),
+        calles('guarnicion', ['residential', ...MAYORES], { 'line-color': '#b8ad9b', 'line-width': orilla(6.9, 10.4), 'line-opacity': DE_CERCA }, 14),
+        calles('pedestres', ['pedestrian'], { 'line-color': '#d3b78c', 'line-width': metros(5, .6) }),
+        calles('calles-servicio', ['service'], { 'line-color': '#b3ada3', 'line-width': metros(4.5, .4) }),
+        calles('calles-menores', ['residential'], { 'line-color': '#a39e96', 'line-width': metros(6.5, .5) }),
+        calles('calles-mayores', MAYORES, { 'line-color': '#8c8882', 'line-width': metros(10, 1) }),
+        calles('rayas', MAYORES, { 'line-color': '#f4ecd8', 'line-width': metros(.24, 0), 'line-dasharray': [12.5, 20.8] }, 16, 'butt'),
+        // plain blocks for the wide view only; from zoom 15 on, ciudad.js draws the detailed city
         tema('volumen', 'fill-extrusion', 'edificios', {
+          // tiles near a tilted camera belong to the next level, so the switch at 15 is made with opacity
+          maxzoom: 16,
           paint: {
-            'fill-extrusion-color': color(['case', ['get', 'estimated'], ['step', ['get', 'height'], '#b9ab96', 7, '#a89a86'], '#d0a35f']),
-            'fill-extrusion-height': ['get', 'height'],
-            'fill-extrusion-opacity': .93,
-          },
-        }),
-        tema('volumen-techo', 'fill-extrusion', 'edificios', {
-          minzoom: 14,
-          paint: {
-            'fill-extrusion-color': color(['step', ['get', 'height'], '#a5553d', 7, '#8d8a85']),
-            'fill-extrusion-base': ['get', 'height'],
-            'fill-extrusion-height': ['+', ['get', 'height'], .35],
-          },
-        }),
-        tema('volumen-detalle', 'fill-extrusion', 'detalle', {
-          paint: {
-            'fill-extrusion-color': ['match', ['get', 'tipo'], 'grada', '#cfc8bb', 'cancha', '#4f9a52', 'culto', '#8b5a9f', 'remate', '#a5553d', 'cruz', '#ffffff', '#999999'],
-            'fill-extrusion-base': ['get', 'base'],
+            'fill-extrusion-opacity': ['step', ['zoom'], 1, 15, 0],
+            'fill-extrusion-color': color(['step', ['get', 'height'], '#c8a892', 7, '#cbb7a2', 9, '#c0b6a9']),
             'fill-extrusion-height': ['get', 'height'],
           },
         }),
-        tema('lugar-punto', 'circle', 'lugares', { minzoom: 13, paint: { 'circle-radius': 4.5, 'circle-color': color('#555'), 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } }),
-        tema('lugar-nombre', 'symbol', 'lugares', {
-          minzoom: 14,
+        tema('lugar-punto', 'circle', 'lugares', { minzoom: 13, filter: ajenos, paint: { 'circle-radius': 4.5, 'circle-color': color('#555'), 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } }),
+        tema('lugar-nombre', 'symbol', 'lugares', { source: 'nombres',
+          minzoom: 14, filter: ajenos,
           layout: { 'text-field': ['get', 'nombre'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, .9], 'text-anchor': 'top', 'text-max-width': 9 },
           paint: { 'text-color': '#1f2421', 'text-halo-color': '#faf8f4', 'text-halo-width': 1.6 },
         }),
       )
 
+      // integrated and phone graphics get fewer trees and simpler shadows (see ciudad.js)
+      const ligero = (() => {
+        const gl = document.createElement('canvas').getContext('webgl2'), info = gl?.getExtension('WEBGL_debug_renderer_info')
+        const nombre = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ''
+        gl?.getExtension('WEBGL_lose_context')?.loseContext()
+        return matchMedia('(max-width: 700px)').matches || (navigator.deviceMemory ?? 8) <= 4 || /Intel|UHD|Iris|Mali|Adreno|PowerVR|SwiftShader|llvmpipe|Basic Render|Radeon\(TM\) (Graphics|Vega)/i.test(nombre)
+      })()
+      // Same look as maplibre's ScaleControl, which with terrain reads pixels back from the GPU on every
+      // frame and took most of the time while zooming. This one only needs the zoom and the latitude.
+      class Escala {
+        onAdd(map) {
+          const caja = this.caja = document.createElement('div')
+          caja.className = 'maplibregl-ctrl maplibregl-ctrl-scale'
+          this.pintar = () => {
+            const max = 100 * 40075016.686 * Math.cos(map.getCenter().lat * Math.PI / 180) / (512 * 2 ** map.getZoom())
+            const base = 10 ** Math.floor(Math.log10(max)), m = [5, 3, 2, 1].find(k => k * base <= max) * base
+            const texto = m >= 1000 ? m / 1000 + ' km' : m + ' m'
+            if (caja.textContent !== texto) caja.textContent = texto
+            caja.style.width = 100 * m / max + 'px'
+          }
+          map.on('move', this.pintar)
+          this.pintar()
+          return caja
+        }
+        onRemove(map) { map.off('move', this.pintar); this.caja.remove() }
+      }
       const map = new maplibregl.Map({
         container: 'map',
-        center: STATE_CENTER, zoom: 9.6, pitch: 35, bearing: 0, maxPitch: 75,
+        bounds: MORELOS, fitBoundsOptions: { padding: margen() }, pitch: 30, bearing: 0, maxPitch: 75, maxZoom: 20.5,
+        // more than 1.5 device pixels per point costs a lot and shows little
+        pixelRatio: Math.min(devicePixelRatio, ligero ? 1 : 1.5), canvasContextAttributes: { antialias: !ligero },
         style: { version: 8, glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf', sources, terrain: { source: 'terrain', exaggeration: 1 }, layers },
       })
-      // hand-modelled landmarks (spec/LANDMARK_SPEC.md)
-      const MONUMENTOS = ['palacio-de-cortes']
-      map.on('load', async () => {
-        const [THREE, { GLTFLoader }] = await Promise.all([
-          import('https://esm.sh/three@0.170.0'), import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
-        ])
-        for (const id of MONUMENTOS) {
-          const base = './monumentos/' + id + '/'
-          const info = await fetch(base + 'manifest.json').then(r => r.json())
-          const model = await new GLTFLoader().loadAsync(base + info.lod1)
-          const scene = new THREE.Scene(), camera = new THREE.Camera()
-          const sun = new THREE.DirectionalLight(0xffffff, 2)
-          sun.position.set(-1, 2, 1)
-          scene.add(model.scene, sun, new THREE.AmbientLight(0xffffff, 1.4))
-          let renderer
-          map.addLayer({
-            id: 'volumen-' + id, type: 'custom', renderingMode: '3d',
-            onAdd(m, gl) {
-              renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl })
-              renderer.autoClear = false
-            },
-            render(gl, args) {
-              if (map.getZoom() < 13) return
-              const at = maplibregl.MercatorCoordinate.fromLngLat(info.center, map.queryTerrainElevation(info.center) ?? 0)
-              const s = at.meterInMercatorCoordinateUnits()
-              camera.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix).multiply(
-                new THREE.Matrix4().makeTranslation(at.x, at.y, at.z).scale(new THREE.Vector3(s, -s, s)).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)))
-              renderer.resetState()
-              renderer.render(scene, camera)
-            },
-          })
-        }
-      })
       map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
-      map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
+      const libre = si => {
+        document.body.classList.toggle('libre', si)
+        botonLibre.setAttribute('aria-pressed', si)
+        botonLibre.title = botonLibre.ariaLabel = i18n.t(si ? 'panelsShow' : 'panelsHide')
+      }
+      const boton = (titulo, trazo, accion) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.className = 'propio'
+        b.title = b.ariaLabel = titulo
+        b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + trazo + '</svg>'
+        b.onclick = accion
+        return b
+      }
+      const botonLibre = boton(i18n.t('panelsHide'), '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20 20 4"/>', () => libre(!document.body.classList.contains('libre')))
+      botonLibre.setAttribute('aria-pressed', false)
+      const botonInicio = boton(i18n.t('seeAll'), '<path d="M3 11 12 4l9 7M6 9.5V20h12V9.5"/>', () => {
+        modo?.salir()
+        const { center, zoom } = map.cameraForBounds(MORELOS, { padding: margen(), bearing: 0, pitch: 30 })
+        popup.remove()
+        volar({ center: center.toArray?.() ?? [center.lng, center.lat], zoom, pitch: 30, bearing: 0 })
+      })
+      const botonAndar = boton(i18n.t('freeEnter'), '<circle cx="13" cy="4.5" r="2"/><path d="m12.5 8.5-1.5 6 3.5 2.5 1 5M11 14.5 8 21M12.5 8.5 8.5 10.5V14M12.5 8.5l2.5 3.5 3 1"/>', () => modo && (document.body.classList.contains('caminando') ? modo.salir() : modo.entrar()))
+      map.addControl({
+        onAdd() { const caja = this.caja = document.createElement('div'); caja.className = 'maplibregl-ctrl maplibregl-ctrl-group'; caja.append(botonInicio, botonLibre, botonAndar); return caja },
+        onRemove() { this.caja.remove() },
+      }, 'top-right')
+      addEventListener('keydown', e => {
+        if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.tagName !== 'INPUT') botonLibre.click()
+      })
+      // With terrain, maplibre reads pixels back from the GPU on every pointer move to fill in the event's
+      // lngLat. Nothing here uses hover events, so they stop early; dragging listens on the document.
+      map.getContainer().addEventListener('mousemove', e => e.stopPropagation(), true)
+      map.addControl(new Escala(), 'bottom-right')
 
-      map.once('idle', () => document.querySelector('#loading').classList.add('done'))
+      // 'load' and 'idle' can wait forever on a slow tile, so the map shows on its first useful frame
+      const listo = () => document.querySelector('#loading').classList.add('done')
+      map.once('load', listo)
+      // maplibre's own flyTo keeps an old ground height when there is terrain, which changes the final zoom
+      // or buries the camera. This follows the same van Wijk path with jumpTo, which reads the right height.
+      let relieve = false, pendiente = null, vuelo = 0
+      // jumpTo looks the ground up at a fractional zoom, gets 0 m and requests no tiles, so it needs the height
+      const saltar = vista => map.jumpTo({ ...vista, elevation: map.queryTerrainElevation(vista.center) ?? map.getCenterElevation() })
+      const detener = () => { cancelAnimationFrame(vuelo); vuelo = 0 }
+      const volar = destino => {
+        if (!relieve) { pendiente = destino; return }
+        detener()
+        map.stop()
+        const a = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()), b = maplibregl.MercatorCoordinate.fromLngLat(destino.center)
+        const z0 = map.getZoom(), z1 = destino.zoom, p0 = map.getPitch(), p1 = destino.pitch ?? p0, b0 = map.getBearing(), giro = ((destino.bearing ?? b0) - b0 + 540) % 360 - 180
+        const caja = map.getContainer(), w0 = Math.max(caja.clientWidth, caja.clientHeight), w1 = w0 / 2 ** (z1 - z0), u1 = Math.hypot(b.x - a.x, b.y - a.y) * 512 * 2 ** z0, R = 1.42
+        const r = k => { const q = (w1 * w1 - w0 * w0 + (k ? -1 : 1) * R ** 4 * u1 * u1) / (2 * (k ? w1 : w0) * R * R * u1); return Math.log(Math.sqrt(q * q + 1) - q) }
+        const recto = u1 < 1, r0 = recto ? 0 : r(0), S = recto ? Math.abs(Math.log(w1 / w0)) / R : (r(1) - r0) / R
+        const total = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Math.min(3200, Math.max(900, S * 700)), inicio = performance.now()
+        const paso = ahora => {
+          const t = total ? Math.min(1, Math.max(0, (ahora - inicio) / total)) : 1, k = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, s = k * S
+          const w = recto ? Math.exp((w1 < w0 ? -1 : 1) * R * s) : Math.cosh(r0) / Math.cosh(r0 + R * s)
+          const u = recto ? k : w0 * ((Math.cosh(r0) * Math.tanh(r0 + R * s) - Math.sinh(r0)) / (R * R)) / u1
+          const fin = t === 1, c = new maplibregl.MercatorCoordinate(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u)
+          saltar({ center: fin ? destino.center : c.toLngLat(), zoom: fin ? z1 : z0 - Math.log2(w), pitch: p0 + (p1 - p0) * k, bearing: b0 + giro * k })
+          vuelo = fin ? 0 : requestAnimationFrame(paso)
+        }
+        paso(inicio)
+      }
+      for (const tipo of ['mousedown', 'wheel', 'touchstart']) map.getContainer().addEventListener(tipo, detener, { capture: true, passive: true })
+      map.once('load', () => { relieve = true; if (pendiente) volar(pendiente) })
+      setTimeout(listo, 6000)
+      map.on('style.load', () => map.setSky({
+        'sky-color': '#8ec3ee', 'horizon-color': '#f3e3c8', 'fog-color': '#e9dfcc',
+        'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .85,
+      }))
 
       for (const [key, [, hex]] of Object.entries(TIPOS)) {
         const li = document.createElement('li'), dot = document.createElement('span'), label = document.createElement('span')
@@ -277,8 +446,7 @@
         }
       }
 
-      const popup = new maplibregl.Popup({ offset: 8 })
-      let lastPopup = null
+      const popup = new maplibregl.Popup({ closeOnClick: false, offset: 8 })
       const ficha = (lngLat, title, detail) => {
         const el = document.createElement('div'), b = document.createElement('strong'), s = document.createElement('div')
         b.textContent = title
@@ -286,23 +454,64 @@
         el.append(b, s)
         popup.setLngLat(lngLat).setDOMContent(el).addTo(map)
       }
+      let lastPopup = null
       const renderPopup = info => {
         lastPopup = info
         const tipo = i18n.tipoLabel(info.tipo)
         if (info.kind === 'building') {
-          const title = tipo ? i18n.t('popupBuilding') + ' · ' + tipo : i18n.t('popupBuilding')
-          const detail = (info.estimated ? i18n.t('popupEstimatedHeight') : i18n.t('popupRecordedHeight')) + ' ' + info.height + ' m'
-          ficha(info.lngLat, title, detail)
+          ficha(info.lngLat, i18n.t('popupBuilding') + (tipo ? ' · ' + tipo : ''), i18n.t(info.estimated ? 'popupEstimatedHeight' : 'popupRecordedHeight') + ' ' + info.height + ' m')
+        } else if (info.kind === 'landmark') {
+          const m = info.landmark
+          ficha(info.lngLat, m.nombre, m.nota + ' ' + i18n.t(m.estimada ? 'popupEstimatedHeight' : 'popupPublishedHeight') + ' ' + m.alto + ' m.')
         } else {
-          ficha(info.lngLat, info.name || tipo || i18n.t('popupPlace'), info.name ? tipo || '' : '')
+          ficha(info.lngLat, info.name || tipo || i18n.t('popupPlace'), info.name ? tipo : '')
         }
       }
+      let ciudad, modo
       map.on('click', e => {
-        const f = map.queryRenderedFeatures(e.point, { layers: ['lugar-punto', 'lugar-nombre', 'volumen', 'volumen-muros', 'agua', 'verde'].filter(id => map.getLayer(id)) })[0]
-        if (!f) return
+        const toque = ciudad?.tocar(e.point)
+        if (toque?.personaje) return modo.hablar(toque.personaje)
+        if (document.body.classList.contains('caminando') && !toque?.monumento) { popup.remove(); return }
+        if (toque?.monumento) return fichaMonumento(toque.monumento, e.lngLat)
+        if (toque?.edificio && toque.edificio[2] !== 'detalle') {
+          const [height, estimated, tipo] = toque.edificio
+          return renderPopup({ kind: 'building', lngLat: e.lngLat, tipo, estimated, height })
+        }
+        const f = map.queryRenderedFeatures(e.point, { layers: ['lugar-punto', 'lugar-nombre', 'volumen', 'agua', 'verde'].filter(id => map.getLayer(id)) })[0]
+        if (!f) { popup.remove(); return }
         const p = f.properties
         if (f.layer.id.startsWith('volumen')) renderPopup({ kind: 'building', lngLat: e.lngLat, tipo: p.tipo, estimated: Boolean(p.estimated), height: p.height })
         else renderPopup({ kind: 'place', lngLat: e.lngLat, name: p.nombre, tipo: p.tipo })
+      })
+
+      // landmarks: labels, list and cards
+      const fichaMonumento = (m, en = m.centro) => renderPopup({ kind: 'landmark', lngLat: en, landmark: m })
+      const irA = m => {
+        // the landmark fills about 45 % of the view: 74,000 / 2^zoom is metres per pixel at this latitude
+        const zoom = Math.min(20, Math.log2(map.getContainer().clientHeight * .45 * 74000 / Math.max(m.radio * 2, m.alto * 2, 14)))
+        popup.remove()
+        if (innerWidth <= 700) plegar(true)
+        volar({ center: m.centro, zoom, pitch: 66, bearing: m.rumbo })
+      }
+      fetch('./monumentos/indice.json').then(r => r.json()).then(monumentos => {
+        for (const m of monumentos) {
+          const li = document.createElement('li'), btn = document.createElement('button')
+          btn.type = 'button'
+          btn.textContent = m.nombre
+          btn.onclick = () => irA(m)
+          li.append(btn)
+          document.querySelector('#monumentos ul').append(li)
+        }
+        const poner = () => {
+          map.addSource('monumentos', { type: 'geojson', data: { type: 'FeatureCollection', features: monumentos.map((m, i) => ({ type: 'Feature', id: i, geometry: { type: 'Point', coordinates: m.centro }, properties: { nombre: m.nombre, orden: -m.radio } })) } })
+          map.addLayer({
+            id: 'lugar-monumento', type: 'symbol', source: 'monumentos', minzoom: 13.5,
+            layout: { 'text-field': ['get', 'nombre'], 'text-font': ['Noto Sans Regular'], 'text-size': 13, 'text-max-width': 9, 'symbol-sort-key': ['get', 'orden'] },
+            paint: { 'text-color': '#8b2243', 'text-halo-color': '#faf8f4', 'text-halo-width': 2, 'text-opacity': ['interpolate', ['linear'], ['zoom'], 17, 1, 17.6, 0] },
+          })
+        }
+        if (map.getLayer('lugar-punto')) poner()
+        else map.once('style.load', poner)
       })
 
       const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -321,8 +530,7 @@
           btn.append(small)
           btn.onclick = () => {
             results.replaceChildren()
-            map.once('moveend', () => map.once('idle', () => { const at = map.project([lng, lat]), c = map.getContainer(); map.panBy([at.x - c.clientWidth / 2, at.y - c.clientHeight / 2], { duration: 500 }) }))
-            map.flyTo({ center: [lng, lat], zoom: 16.5, pitch: 55, duration: 1600 })
+            volar({ center: [lng, lat], zoom: 16.5, pitch: 55 })
             renderPopup({ kind: 'place', lngLat: [lng, lat], name, tipo })
           }
           li.append(btn)
@@ -334,17 +542,9 @@
       let loadedStats = null
       const renderStats = () => {
         if (!loadedStats) return
-        const statsEl = document.querySelector('#stats')
         const strong = document.createElement('strong')
         strong.textContent = i18n.formatNumber(loadedStats.edificios)
-        statsEl.replaceChildren(
-          strong,
-          document.createTextNode(
-            ' ' + i18n.t('statsBuildings') + ' · '
-            + i18n.formatNumber(loadedStats.municipios.length) + ' ' + i18n.t('statsMunicipalities') + ' · '
-            + i18n.formatNumber(loadedStats.con_altura) + ' ' + i18n.t('statsWithHeight')
-          ),
-        )
+        document.querySelector('#stats').replaceChildren(strong, ' ' + i18n.t('statsBuildings') + ' · ' + i18n.formatNumber(loadedStats.con_altura) + ' ' + i18n.t('statsWithHeight'))
       }
       fetch('./stats.json').then(r => r.json()).then(stats => {
         loadedStats = stats
@@ -360,7 +560,7 @@
           btn.onclick = () => {
             document.querySelectorAll('#munis button.active').forEach(b => b.classList.remove('active'))
             btn.classList.add('active')
-            map.flyTo({ center: [lng, lat], zoom: 15.2, pitch: 55, bearing: -17, duration: 1400 })
+            volar({ center: [lng, lat], zoom: 15.2, pitch: 55, bearing: -17 })
           }
           li.append(btn)
           muniList.append(li)
@@ -379,9 +579,29 @@
           el.textContent = i18n.formatNumber(Number(el.dataset.count))
         }
         renderStats()
+        libre(document.body.classList.contains('libre'))
+        botonInicio.title = botonInicio.ariaLabel = i18n.t('seeAll')
+        botonAndar.title = botonAndar.ariaLabel = i18n.t('freeEnter')
         if (lastPopup && popup.isOpen()) renderPopup(lastPopup)
       })
     </script>
-    <script src="./inmersion.js"></script>
+    <script type="module">
+      const calle = document.querySelector('#calle')
+      import('./ciudad.js').then(async m => {
+        ciudad = m
+        modo = await import('./libre.js')
+        calle.disabled = false
+        calle.onclick = () => modo.entrar()
+      }).catch(error => {
+        calle.dataset.i18n = 'freeUnavailable'
+        calle.textContent = i18n.t('freeUnavailable')
+        document.querySelector('#legend .lista-personajes').parentElement.hidden = true
+        if (ciudad) return console.error('free mode unavailable', error)
+        // keep the plain blocks at every zoom if the detailed layer cannot load
+        console.error('detailed city unavailable', error)
+        map.setPaintProperty('volumen', 'fill-extrusion-opacity', 1)
+        map.setLayerZoomRange('volumen', 0, 24)
+      })
+    </script>
   </body>
 </html>

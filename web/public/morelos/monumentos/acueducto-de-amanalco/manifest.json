@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "acueducto-de-amanalco",
+  "name": "Acueducto de Amanalco",
+  "city_id": "morelos",
+  "center": [
+    -99.236419,
+    18.928252
+  ],
+  "height_m": 8.6,
+  "height_source": "https://commons.wikimedia.org/wiki/File:Montaje_de_Cuernavaca.jpg",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "0": "mamposteria",
+    "2": "cantera-gris",
+    "3": "tezontle"
+  }
+}

@@ -5,9 +5,9 @@
   "city_id": "morelos",
   "center": [
     -99.233335,
-    18.921251
+    18.921257
   ],
-  "height_m": 15.0,
+  "height_m": 15,
   "height_source": "https://en.wikipedia.org/wiki/Palace_of_Cort%C3%A9s,_Cuernavaca",
   "author": "Luis Vazquez",
   "license": "MIT",
@@ -21,9 +21,15 @@
     "_PANEL"
   ],
   "panels": {
-    "0": "piedra",
-    "1": "piedra-clara",
-    "2": "cubierta",
-    "3": "vano"
+    "0": "mamposteria",
+    "1": "cantera",
+    "2": "cantera-gris",
+    "4": "aplanado",
+    "8": "blanco",
+    "10": "rojo",
+    "13": "azotea",
+    "15": "vano",
+    "17": "madera",
+    "18": "herreria"
   }
 }

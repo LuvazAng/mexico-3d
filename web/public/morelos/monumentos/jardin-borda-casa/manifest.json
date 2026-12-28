@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "id": "jardin-borda-casa",
+  "name": "Casa del Jardín Borda",
+  "city_id": "morelos",
+  "center": [
+    -99.237761,
+    18.921163
+  ],
+  "height_m": 7.6,
+  "height_source": "https://commons.wikimedia.org/wiki/File:Jard%C3%ADn_Borda%2C_fachada_interior.jpg",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "1": "cantera",
+    "2": "cantera-gris",
+    "8": "blanco",
+    "9": "azul",
+    "12": "teja",
+    "15": "vano",
+    "17": "madera",
+    "18": "herreria"
+  }
+}
