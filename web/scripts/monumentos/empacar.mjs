@@ -8,8 +8,9 @@ await MeshoptEncoder.ready
 const carpeta = fileURLToPath(new URL('../../public/morelos/monumentos/', import.meta.url))
 const ids = process.argv.slice(2).length ? process.argv.slice(2) : readdirSync(carpeta).filter(d => existsSync(`${carpeta}${d}/lod1.glb`))
 let total = 0
-for (const id of ids) {
-  const ruta = `${carpeta}${id}/lod1.glb`, f = readFileSync(ruta), nj = f.readUInt32LE(12)
+// the archaeological zones are large: their light level is compressed too
+for (const [id, nivel] of ids.flatMap(id => existsSync(`${carpeta}${id}/zona.json`) ? [[id, 0], [id, 1]] : [[id, 1]])) {
+  const ruta = `${carpeta}${id}/lod${nivel}.glb`, f = readFileSync(ruta), nj = f.readUInt32LE(12)
   const j = JSON.parse(f.subarray(20, 20 + nj)), bin = f.subarray(28 + nj)
   if (j.extensionsRequired?.includes('EXT_meshopt_compression')) { console.log(id, 'ya estaba'); continue }
   const vista = i => { const v = j.bufferViews[i]; return bin.subarray(v.byteOffset, v.byteOffset + v.byteLength) }

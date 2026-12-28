@@ -4,6 +4,7 @@ import { PMTiles } from 'https://cdn.jsdelivr.net/npm/pmtiles@4.3.0/+esm'
 import { VectorTile } from 'https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@2.0.3/+esm'
 import Pbf from 'https://cdn.jsdelivr.net/npm/pbf@4.0.1/+esm'
 import earcut from 'https://cdn.jsdelivr.net/npm/earcut@3.0.1/+esm'
+import { relieve as relieveDe } from './relieve/teselas.js'
 
 const Z = 14, EXT = 4096, TROZOS = 4, HONDO = 6, CIRC = 40075016.686
 let mapa, vias, limpia, colores, jardines, puentes
@@ -52,7 +53,7 @@ async function relieve(x, y) {
   const N = 512, h = new Float32Array(N * N)
   await Promise.all([0, 1, 2, 3].map(async k => {
     const ox = k & 1, oy = k >> 1
-    const blob = await fetch(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/${x * 2 + ox}/${y * 2 + oy}.png`).then(r => { if (!r.ok) throw new Error('DEM ' + r.status); return r.blob() })
+    const blob = await fetch(relieveDe(`15/${x * 2 + ox}/${y * 2 + oy}`)).then(r => { if (!r.ok) throw new Error('DEM ' + r.status); return r.blob() })
     const img = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
     const g = new OffscreenCanvas(256, 256).getContext('2d', { willReadFrequently: true })
     g.drawImage(img, 0, 0)

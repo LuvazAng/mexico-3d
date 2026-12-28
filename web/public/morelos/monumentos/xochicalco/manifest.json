@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "xochicalco",
+  "name": "Zona arqueológica de Xochicalco",
+  "city_id": "morelos",
+  "center": [
+    -99.2968,
+    18.803
+  ],
+  "height_m": 20,
+  "height_source": "https://inah.gob.mx/images/suplementos/tlacuache/1236/web/20260626_Tlacuache_1236.pdf",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "1": "mampuesto",
+    "2": "mampuesto-ruina",
+    "3": "mampuesto-encalado",
+    "4": "escalon",
+    "5": "sillar",
+    "6": "relieve",
+    "7": "encalado",
+    "8": "piso-antiguo",
+    "9": "empedrado",
+    "10": "estela",
+    "11": "vano",
+    "12": "agua",
+    "13": "hierba",
+    "14": "sendero"
+  }
+}

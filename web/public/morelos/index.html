@@ -230,7 +230,7 @@
         </div>
       </div>
       <details id="monumentos" open>
-        <summary data-i18n="monumentsHeading">Monumentos de Cuernavaca</summary>
+        <summary data-i18n="monumentsHeading">Monumentos de Morelos</summary>
         <ul></ul>
       </details>
       <details>
@@ -292,6 +292,13 @@
       cabeza.onclick = () => plegar(cabeza.getAttribute('aria-expanded') === 'true')
       if (innerWidth <= 700) plegar(true)
       maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile)
+      // elevation tiles; the few that were changed under the archaeological zones come from this site
+      maplibregl.addProtocol('relieve', async ({ url }, { signal }) => {
+        const { relieve } = await import('./relieve/teselas.js')
+        const r = await fetch(relieve(url.slice(10)), { signal })
+        if (!r.ok) throw new Error('DEM ' + r.status)
+        return { data: await r.arrayBuffer() }
+      })
 
       const TIPOS = {
         escuela: ['Escuelas', '#4a78b5'], salud: ['Salud', '#c2474f'], culto: ['Templos', '#8b5a9f'],
@@ -304,7 +311,7 @@
       const sources = {
         terrain: {
           type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 15,
-          tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+          tiles: ['relieve://{z}/{x}/{y}'],
           attribution: 'Tilezen Joerd',
         },
       }
@@ -540,7 +547,7 @@
       const fichaMonumento = (m, en = m.centro) => renderPopup({ kind: 'landmark', lngLat: en, landmark: m })
       const irA = m => {
         // the landmark fills about 45 % of the view: 74,000 / 2^zoom is metres per pixel at this latitude
-        const zoom = Math.min(20, Math.log2(map.getContainer().clientHeight * .45 * 74000 / Math.max(m.radio * 2, m.alto * 2, 14)))
+        const zoom = Math.min(20, Math.log2(map.getContainer().clientHeight * .45 * 74000 / (m.vista ?? Math.max(m.radio * 2, m.alto * 2, 14))))
         popup.remove()
         if (innerWidth <= 700) plegar(true)
         volar({ center: m.centro, zoom, pitch: 66, bearing: m.rumbo })

@@ -1,7 +1,7 @@
 // Free mode: walk around Morelos with a character and talk to people who tell checked facts.
 // The people are made up; what they tell comes from personajes.json, with its source.
 /* global map, maplibregl, caminando, libre, detener, popup */
-import { THREE, teselas, indice, escena, conBruma, aEscena, suelo, comun, unidadDe, cadaCuadro, tocables, cubiertas, peaton } from './ciudad.js'
+import { THREE, teselas, indice, escena, conBruma, aEscena, suelo, sueloZona, comun, unidadDe, cadaCuadro, tocables, cubiertas, peaton } from './ciudad.js'
 
 export const personajes = await fetch('./personajes.json').then(r => { if (!r.ok) throw new Error('personajes ' + r.status); return r.json() })
 const $ = s => document.querySelector(s), RAD = Math.PI / 180
@@ -84,6 +84,11 @@ const altura = (ll, x, z, y) => {
 }
 // the side of a ramp, or a deck too low to go under; from a bridge nobody jumps down
 const muro = (x, z, y) => {
+  // inside an archaeological zone stairs and slopes can be climbed, walls can not
+  if (sueloZona(x, z) !== null) {
+    const L = Math.hypot(x - pos.x, z - pos.z) || 1, h = sueloZona(pos.x + (x - pos.x) / L * 0.8, pos.z + (z - pos.z) / L * 0.8)
+    return h !== null && h - (suelo(pos.x, pos.z) ?? y) > 1.15
+  }
   const c = cubiertas(x, z)
   if (c.some(([d, losa]) => d > y + 1.2 && (!losa || d - losa < y + 1.9))) return true
   const s = suelo(x, z)
@@ -126,7 +131,7 @@ export function obstaculo(x, z) {
     const { pts, ini, alto } = t.plantas
     for (const i of rejilla(t).get(Math.floor(a / CELDA) * 1000 + Math.floor(b / CELDA)) ?? []) if (alto[i] > H && cruza(a, b, ini[i + 1] - ini[i], k => pts[(ini[i] + k) * 2], k => pts[(ini[i] + k) * 2 + 1])) H = alto[i]
   }
-  for (const m of indice) for (const r of m.limpia) {
+  for (const m of indice) if (!m.zona) for (const r of m.limpia) {
     const p = r.enEscena?.de === unidadDe().ancla ? r.enEscena.pts : (r.enEscena = { de: unidadDe().ancla, pts: r.map(q => aEscena(merc(q))) }).pts
     if (Math.abs(p[0][0] - x) < 200 && Math.abs(p[0][1] - z) < 200 && cruza(x, z, p.length, k => p[k][0], k => p[k][1])) H = Math.max(H, m.alto)
   }
@@ -206,7 +211,8 @@ function paso(ahora) {
   const b = estado.rumbo * RAD, inc = estado.inclina * RAD
   let largo = estado.lejos
   for (let d = 0.8; d < estado.lejos + 0.6; d += 0.5) {
-    const H = obstaculo(pos.x - Math.sin(b) * Math.sin(inc) * d, pos.z + Math.cos(b) * Math.sin(inc) * d)
+    const qx = pos.x - Math.sin(b) * Math.sin(inc) * d, qz = pos.z + Math.cos(b) * Math.sin(inc) * d
+    const H = Math.max(obstaculo(qx, qz), (sueloZona(qx, qz) ?? -1e9) - pos.y + 0.3)
     if (H > 1.1 + Math.cos(inc) * d) { largo = Math.max(0.2, d - 0.7); break }
   }
   estado.largo += (largo - estado.largo) * Math.min(1, dt * (largo < estado.largo ? 14 : 3))

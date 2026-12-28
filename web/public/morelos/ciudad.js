@@ -102,8 +102,8 @@ matEdificio.onBeforeCompile = shader => {
 // attributes used by the shadow pass are only positions, so the default depth material is enough
 
 // Landmarks: stone joints, tiles and weathering follow the _PANEL tag of each surface
-const PATRON = { mamposteria: 1, 'piedra-oscura': 1, tezontle: 2, cantera: 2, 'cantera-gris': 2, teja: 3, agua: 5, vidrio: 6, concreto: 7, vano: 8, dorado: 9, bronce: 9, herreria: 9, verde: 10 }
-const MATERIALES = 32, paleta = Array.from({ length: MATERIALES }, () => new THREE.Vector4(1, 1, 1, 0)), indicePaleta = new Map()
+const PATRON = { mamposteria: 1, 'piedra-oscura': 1, tezontle: 2, cantera: 2, 'cantera-gris': 2, teja: 3, agua: 5, vidrio: 6, concreto: 7, vano: 8, dorado: 9, bronce: 9, herreria: 9, verde: 10, mampuesto: 1, 'mampuesto-ruina': 1, 'mampuesto-encalado': 1, empedrado: 1, sillar: 2, escalon: 2, estela: 4, relieve: 4, encalado: 4, 'piso-antiguo': 4, hierba: 11, sendero: 12 }
+const MATERIALES = 48, paleta = Array.from({ length: MATERIALES }, () => new THREE.Vector4(1, 1, 1, 0)), indicePaleta = new Map()
 const matMonumento = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })
 matMonumento.onBeforeCompile = shader => {
   conBruma(shader)
@@ -147,7 +147,14 @@ matMonumento.onBeforeCompile = shader => {
   } else if (vPatron < 7.5 && vPatron > 6.5) {
     tono = 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.03 + px, abs(fract(q.y / 0.6) - 0.5) * 0.6)) * (1.0 - smoothstep(0.1, 0.5, px));
   }
-  if (vPatron > 9.5) tono = 0.75 + 0.5 * nube(vec2(q.x * 9.0 + vLocal.z * 7.0, q.y * 9.0));
+  if (vPatron > 11.5) tono = 0.9 + 0.16 * nube(q * 0.7) + 0.12 * (azar(floor(q * 9.0)) - 0.5) * (1.0 - smoothstep(0.03, 0.12, px));
+  else if (vPatron > 10.5) {
+    // meadow: green and dry patches, blades close by, bare earth on the steep cuts
+    float seco = smoothstep(0.35, 0.8, 0.6 * nube(vLocal.xz * 0.05 + 3.0) + 0.4 * nube(vLocal.xz * 0.31));
+    diffuseColor.rgb *= mix(vec3(0.78, 1.0, 0.7), vec3(1.22, 1.04, 0.92), seco);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.28, 0.18), 0.55 * smoothstep(0.86, 0.6, nl.y));
+    tono = 0.88 + 0.22 * nube(q * 2.7) + 0.34 * (nube(q * vec2(17.0, 11.0)) * 0.6 + nube(q * 41.0) * 0.4 - 0.5) * (1.0 - smoothstep(0.02, 0.08, px));
+  } else if (vPatron > 9.5) tono = 0.75 + 0.5 * nube(vec2(q.x * 9.0 + vLocal.z * 7.0, q.y * 9.0));
   if (vPatron < 4.5) {
     tono *= 0.9 + 0.18 * nube(q * 0.3 + 7.0);
     if (!plano) tono *= mix(0.8, 1.0, smoothstep(0.0, 1.6, vLocal.y)) * (1.0 - 0.14 * nube(vec2(q.x * 1.4, q.y * 0.14)));
@@ -352,8 +359,47 @@ function colocar(t) {
   if (t.jardin) { t.jardin.position.copy(t.grupo.position); t.jardin.scale.copy(t.grupo.scale); t.jardin.updateMatrixWorld(true) }
 }
 
+// Archaeological zones bring their own ground, finer than the elevation model: base height, height of every metre and trees.
+// `zona` in the index is the height of its main ground inside the model. Written by scripts/zonas/exportar.py
+const zonas = indice.filter(m => m.zona).map(info => ({ info, datos: null, bosque: null, pidiendo: false }))
+async function cargarZona(q) {
+  if (q.pidiendo || q.datos) return
+  q.pidiendo = true
+  try {
+    const d = await fetch(`./monumentos/${q.info.id}/zona.json`).then(r => r.json()), { nx, ny } = d.campo
+    const img = await createImageBitmap(await fetch(`./monumentos/${q.info.id}/campo.png`).then(r => r.blob()), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+    const lienzo = document.createElement('canvas')
+    lienzo.width = nx; lienzo.height = ny
+    const g = lienzo.getContext('2d', { willReadFrequently: true })
+    g.drawImage(img, 0, 0)
+    const px = g.getImageData(0, 0, nx, ny).data
+    d.h = new Float32Array(nx * ny)
+    for (let i = 0; i < nx * ny; i++) { const v = px[i * 4] * 256 + px[i * 4 + 1]; d.h[i] = v ? d.base + (v - 1) / 20 : NaN }
+    q.datos = d
+    sembrado = {}
+    sombraSucia = true
+    elegir()
+    map.triggerRepaint()
+  } catch (error) { console.warn('zone', q.info.id, error) }
+  q.pidiendo = false
+}
+// east and north metres inside a zone, for a point of the scene
+const enZona = (q, x, z) => { const [cx, cz] = aEscena(merc(q.info.centro)), s = metros(q.info.centro[1]) / unidad; return [(x - cx) / s, (cz - z) / s] }
+function sueloZona(x, z) {
+  for (const q of zonas) {
+    if (!q.datos) continue
+    const { x0, y0, nx, ny } = q.datos.campo, h = q.datos.h, [e, n] = enZona(q, x, z), a = e - x0, b = y0 + ny - 1 - n
+    if (!(a >= 0 && b >= 0 && a < nx - 1 && b < ny - 1)) continue
+    const i = a | 0, j = b | 0, s = a - i, r = b - j, k = j * nx + i
+    const y = (h[k] * (1 - s) + h[k + 1] * s) * (1 - r) + (h[k + nx] * (1 - s) + h[k + nx + 1] * s) * r
+    if (y === y) return y
+  }
+  return null
+}
+// height of what one stands on
+const suelo = (x, z) => sueloZona(x, z) ?? sueloMapa(x, z)
 // ground height in the scene, from the same elevation data as the map terrain
-function suelo(x, z) {
+function sueloMapa(x, z) {
   const mx = (ancla.x + x * unidad) * N, my = (ancla.y + z * unidad) * N
   const t = teselas.get(Math.floor(mx) + '/' + Math.floor(my))
   if (!t) return null
@@ -429,8 +475,10 @@ function asentar(m) {
   const [x, z] = aEscena(merc(m.info.centro)), zona = m.info.limpia[0]
   const puntos = [[x, z], ...(zona ?? []).map(p => aEscena(merc(p)))].map(p => suelo(...p)).filter(h => h !== null)
   if (!puntos.length) return false
+  const propia = zonas.find(q => q.info === m.info)
+  if (propia && !propia.datos) return false
   // keep the base close to the upper side of a slope; walls continue below ground
-  const media = puntos.reduce((a, b) => a + b) / puntos.length, y = media + 0.35 * (Math.max(...puntos) - media)
+  const media = puntos.reduce((a, b) => a + b) / puntos.length, y = propia ? propia.datos.base : media + 0.35 * (Math.max(...puntos) - media)
   const s = metros(m.info.centro[1]) / unidad
   m.malla.position.set(x, y, z)
   m.malla.scale.set(s, 1, s)
@@ -471,7 +519,7 @@ const lugar = new THREE.Vector4()
 function nivelDe(m, d) {
   if (!m.puesto || map.getZoom() < 16) return 0
   const { x, y, z } = m.malla.position
-  lugar.set(x, y + m.info.alto / 2, z, 1).applyMatrix4(camara.projectionMatrix)
+  lugar.set(x, y + (m.info.zona ?? 0) + m.info.alto / 2, z, 1).applyMatrix4(camara.projectionMatrix)
   if (comun.uPaseo.value > 0.5 && d < 60 + m.info.radio) return 1
   const px = comun.uFoco.value / Math.max(4, Math.abs(lugar.w) / metro - m.info.radio)
   return px > (ligero ? 3.2 : 2.3) * (m.nivel === 1 ? 0.75 : 1) ? 1 : 0
@@ -544,10 +592,25 @@ const arboles = copas.map((g, i) => {
   return a
 })
 
+// the trees of a zone, laid out like those of a tile
+const VERDES = [[0.36, 0.5, 0.2], [0.44, 0.56, 0.25], [0.3, 0.44, 0.19], [0.5, 0.56, 0.28]]
+function bosqueDe(q) {
+  const [x, z] = aEscena(merc(q.info.centro)), s = metros(q.info.centro[1]) / unidad
+  if (!q.bosque) {
+    const a = q.datos.arboles, lado = 1000, n = 16, celdas = Array.from({ length: n * n }, () => [])
+    for (let i = 0; i < a.length; i += 4) {
+      const e = a[i], o = -a[i + 1], c = VERDES[i / 4 * 7 % 4 | 0]
+      celdas[Math.floor((o / lado + 0.5) * n) * n + Math.floor((e / lado + 0.5) * n)].push(e, a[i + 2], o, a[i + 3] / 6.4, ...c, i % 6.28)
+    }
+    q.bosque = { arboles: celdas.map(c => new Float32Array(c)), matas: [], lado, grupo: new THREE.Object3D() }
+  }
+  q.bosque.escala = s
+  q.bosque.grupo.position.set(x, 0, z)
+}
 function sembrar(cx, cz) {
   const grupos = (campo, radio) => {
     const cerca = []
-    for (const t of teselas.values()) {
+    for (const t of [...teselas.values(), ...zonas.map(q => q.bosque).filter(Boolean)]) {
       const n = Math.sqrt(t[campo].length), celda = t.lado * t.escala / n, [ox, oz] = [t.grupo.position.x - t.lado * t.escala / 2, t.grupo.position.z - t.lado * t.escala / 2]
       t[campo].forEach((a, i) => { if (a.length) { const d = Math.hypot(ox + (i % n + 0.5) * celda - cx, oz + (Math.floor(i / n) + 0.5) * celda - cz); if (d < radio) cerca.push([d, a, t]) } })
     }
@@ -569,6 +632,7 @@ function sembrar(cx, cz) {
     datos.needsUpdate = true
     return k
   }
+  for (const q of zonas) if (q.datos) bosqueDe(q)
   // the simple shape takes over at the first group of trees that does not fit
   const cerca = grupos('arboles', 1100)
   llenar(cerca, llenar(cerca, 0, copas[0], CERCA), copas[1], LEJOS)
@@ -718,7 +782,7 @@ function sombrear(cx, cz) {
   const p = pisoGeo.attributes.position, S = R * 1.7
   for (let j = 0, i = 0; j <= LADO; j++) for (let k = 0; k <= LADO; k++, i++) {
     const x = cx + (k / LADO - 0.5) * S, z = cz + (j / LADO - 0.5) * S
-    p.setXYZ(i, x, suelo(x, z) ?? y, z)
+    p.setXYZ(i, x, sueloMapa(x, z) ?? y, z)
   }
   p.needsUpdate = true
   piso.visible = true
@@ -765,7 +829,10 @@ function elegir() {
   const [cx, cz] = aEscena(m)
   for (const q of monumentos) {
     const [x, z] = aEscena(merc(q.info.centro)), d = Math.hypot(x - cx, z - cz)
-    if (d < 4000) cargarMonumento(q, nivelDe(q, d))
+    if (d < 4000) {
+      if (q.info.zona) cargarZona(zonas.find(k => k.info === q.info))
+      cargarMonumento(q, nivelDe(q, d))
+    }
     if (q.malla && !q.puesto) asentar(q)
   }
   // replant only after moving a block or when tiles changed: rotating and zooming in place are free
@@ -931,12 +998,12 @@ export function enPantalla(q) {
     return { x: p.x, y: p.y - 6, lejos: m.distanceTo(new maplibregl.LngLat(...info.centro)), bruma: false }
   }
   const { x, y, z } = q.malla.position
-  punta.set(x, y + info.alto + 1.5, z, 1).applyMatrix4(camara.projectionMatrix)
+  punta.set(x, y + (info.zona ?? 0) + info.alto + 1.5, z, 1).applyMatrix4(camara.projectionMatrix)
   if (punta.w <= 0) return null
   return { x: (punta.x / punta.w + 1) / 2 * c.clientWidth, y: (1 - punta.y / punta.w) / 2 * c.clientHeight, lejos: punta.w / metro, bruma: punta.w / comun.uFoco.value > comun.uLejos.value.y * 0.8 }
 }
 export const peaton = trafico.peaton
-export { trafico, mirar, cubiertas, THREE, indice, teselas, monumentos, escena, conBruma, aEscena, suelo, comun, unidadDe }
+export { trafico, mirar, cubiertas, sueloZona, THREE, indice, teselas, monumentos, escena, conBruma, aEscena, suelo, comun, unidadDe }
 
 let espera = 0
 const montar = () => {
