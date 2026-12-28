@@ -110,6 +110,16 @@
       #monumentos button:hover, #monumentos button:focus-visible { background: rgba(139,34,67,.1); color: var(--wine) }
       #legend button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px }
       #calle { font: inherit; font-weight: 750; color: #faf8f4; background: var(--wine); border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer; margin: 0 0 10px }
+      #hora { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 10px }
+      #hora .fila { display: flex; justify-content: space-between; font-weight: 750; color: var(--wine) }
+      #reloj { color: var(--ink); font-variant-numeric: tabular-nums }
+      #minutos { display: block; width: 100%; height: 22px; margin: 4px 0; accent-color: var(--wine); cursor: pointer }
+      #momentos { display: flex; flex-wrap: wrap; gap: 5px }
+      #momentos button { font: 650 12px/1.2 Manrope, sans-serif; padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: none; color: var(--ink); cursor: pointer }
+      #momentos button:hover { background: rgba(139,34,67,.1); color: var(--wine) }
+      #momentos button[aria-pressed=true] { background: var(--wine); border-color: var(--wine); color: #faf8f4 }
+      #aviso { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 3; padding: 8px 14px; border-radius: 9px; font-weight: 750; color: #faf8f4; background: rgba(31,36,33,.82); opacity: 0; transition: opacity .25s; pointer-events: none }
+      #aviso.visto { opacity: 1 }
       #legend .cabeza { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; font-size: 14px; font-weight: 750; color: var(--wine); cursor: pointer }
       #legend .cabeza::after { content: ''; width: 8px; height: 8px; margin: 0 4px; border: solid; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg) }
       #legend .cabeza[aria-expanded=false]::after { transform: translateY(2px) rotate(225deg) }
@@ -130,6 +140,16 @@
       .caminando .maplibregl-ctrl-top-right .maplibregl-ctrl:first-child, .caminando .maplibregl-ctrl-scale { display: none }
       .caminando #map { touch-action: none }
       .caminando .maplibregl-canvas-container { cursor: grab }
+      #flotantes { position: absolute; inset: 0; overflow: hidden; pointer-events: none }
+      .flotante {
+        position: absolute; left: 0; top: 0; padding: 0 0 26px; border: 0; background: none; cursor: pointer; pointer-events: auto;
+        font: 750 12.5px/1.25 Manrope, sans-serif; color: var(--wine); will-change: transform;
+      }
+      .flotante span { display: block; max-width: 170px; padding: 6px 11px; border-radius: 9px; background: rgba(250,248,244,.95); box-shadow: 0 2px 10px rgba(31,36,33,.28) }
+      .flotante::before { content: ''; position: absolute; left: 50%; bottom: 5px; width: 2px; height: 21px; margin-left: -1px; background: rgba(250,248,244,.95) }
+      .flotante::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--wine); border: 1.5px solid #faf8f4 }
+      .flotante:hover span, .flotante:focus-visible span { background: var(--wine); color: #faf8f4 }
+      .flotante:focus-visible { outline: none }
       #hud { display: none; position: fixed; top: 12px; left: 12px; z-index: 3; max-width: min(330px, calc(100vw - 76px)); pointer-events: none }
       .caminando #hud { display: block }
       .caminando.libre #hud { display: none }
@@ -198,6 +218,17 @@
       <p data-i18n="legendIntro">Edificios y calles de los 36 municipios sobre relieve real. Acércate o elige un municipio para ver los edificios.</p>
       <p id="stats"></p>
       <button type="button" id="calle" disabled data-i18n="freeEnter">Modo libre: camina y platica</button>
+      <div id="hora">
+        <div class="fila"><label for="minutos" data-i18n="timeHeading">Hora del día</label> <output id="reloj" for="minutos"></output></div>
+        <input type="range" id="minutos" min="0" max="1435" step="5" value="720">
+        <div id="momentos">
+          <button type="button" data-momento="ahora" aria-pressed="true" data-i18n="time_ahora">Ahora</button>
+          <button type="button" data-momento="amanecer" aria-pressed="false" data-i18n="time_amanecer">Amanecer</button>
+          <button type="button" data-momento="mediodia" aria-pressed="false" data-i18n="time_mediodia">Mediodía</button>
+          <button type="button" data-momento="atardecer" aria-pressed="false" data-i18n="time_atardecer">Atardecer</button>
+          <button type="button" data-momento="noche" aria-pressed="false" data-i18n="time_noche">Noche</button>
+        </div>
+      </div>
       <details id="monumentos" open>
         <summary data-i18n="monumentsHeading">Monumentos de Cuernavaca</summary>
         <ul></ul>
@@ -209,14 +240,15 @@
       <div id="capas">
         <label><input type="checkbox" data-group="verde" checked> <span data-i18n="layerVerde">Parques y bosques</span></label>
         <label><input type="checkbox" data-group="agua" checked> <span data-i18n="layerAgua">Agua</span></label>
-        <label><input type="checkbox" data-group="lugar" checked> <span data-i18n="layerLugar">Lugares</span></label>
+        <label><input type="checkbox" id="letreros" checked> <span data-i18n="layerLetreros">Letreros de monumentos</span></label>
+        <label><input type="checkbox" data-group="lugar"> <span data-i18n="layerLugar">Otros lugares</span></label>
         <label><input type="checkbox" data-group="volumen" checked> <span data-i18n="layerVolumen">Edificios</span></label>
       </div>
       <div id="modos">
         <label><input type="checkbox" id="movimiento" checked> <span data-i18n="movingCars">Autos en movimiento (simulados)</span></label>
       </div>
       <ul class="key" id="key"></ul>
-      <p><small data-i18n="disclaimer">Los monumentos son modelos propios hechos a partir de fotografías y de la planta de OpenStreetMap; salvo donde se indica, sus alturas son estimadas. En los parques, los andadores, las fuentes y los árboles registrados salen de OpenStreetMap; donde no hay registro, los árboles son ilustrativos. Los personajes son inventados, pero cada dato que cuentan lleva su fuente. Setos, flores, autos, ventanas, colores de casas y tinacos son ambientación.</small></p>
+      <p><small data-i18n="disclaimer">Los monumentos son modelos propios hechos a partir de fotografías y de la planta de OpenStreetMap; salvo donde se indica, sus alturas son estimadas. En los parques, los andadores, las fuentes y los árboles registrados salen de OpenStreetMap; donde no hay registro, los árboles son ilustrativos. Los personajes son inventados, pero cada dato que cuentan lleva su fuente. Las calles, sus sentidos, los puentes y los cruces peatonales salen de OpenStreetMap; las alturas y rampas de los puentes son estimadas. La luz sigue la posición real del sol; la luna, las luces y los faroles son ambientación, igual que setos, flores, autos, ventanas, colores de casas y tinacos.</small></p>
       <ul id="munis"></ul>
       <span class="source">Datos: &copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a> (ODbL) y <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> (incluye huellas de Microsoft y Google Open Buildings) · relieve: <a href="https://github.com/tilezen/joerd">Tilezen Joerd</a> (dominio público / CC-BY) · <a href="https://github.com/LuvazAng/mexico-3d">código en GitHub</a></span>
       </div>
@@ -283,16 +315,20 @@
       sources.morelos = { type: 'vector', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>', url: 'pmtiles://' + new URL('./morelos.pmtiles', location.href).href }
       // same file, own source: a tile waits for the label fonts, and streets should not wait with it
       sources.nombres = { ...sources.morelos }
-      const calles = (id, classes, paint, minzoom = 0, punta = 'round') => ({
-        id, type: 'line', source: 'morelos', 'source-layer': 'calles', minzoom,
-        filter: ['in', ['get', 'class'], ['literal', classes]], layout: { 'line-cap': punta, 'line-join': 'round' }, paint,
+      const calles = (id, clases, paint, minzoom = 0) => ({
+        id, type: 'line', source: 'vias', 'source-layer': 'calles', minzoom,
+        filter: ['in', ['get', 'k'], ['literal', clases]], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint,
       })
-      const MAYORES = ['primary', 'secondary', 'tertiary'], DE_CERCA = ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1]
+      const rayas = (id, tipo, paint, minzoom) => ({ id, type: 'line', source: 'vias', 'source-layer': 'rayas', minzoom, filter: ['==', ['get', 't'], tipo], layout: { 'line-join': 'round' }, paint })
+      const DE_CERCA = ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1]
+      sources.vias = { type: 'vector', url: 'pmtiles://' + new URL('./vias.pmtiles', location.href).href }
       const tema = (id, type, sourceLayer, extra) => ({ id, type, source: 'morelos', 'source-layer': sourceLayer, ...extra })
       const agua = ['==', ['get', 'tipo'], 'agua']
       // street widths in real metres: they scale with the buildings instead of staying fixed in pixels
       const metros = (m, min) => ['interpolate', ['exponential', 2], ['zoom'], 9, min, 14, Math.max(min, m * .2215), 22, m * .2215 * 256]
-      const orilla = (menor, mayor) => { const m = ['match', ['get', 'class'], 'residential', menor, mayor]; return ['interpolate', ['exponential', 2], ['zoom'], 14, ['*', m, .2215], 22, ['*', m, .2215 * 256]] }
+      // widths and offsets that come with each street, in decimetres
+      const propio = (campo, min) => ['interpolate', ['exponential', 2], ['zoom'], 9, min, 14, ['max', min, ['*', ['get', campo], .02215]], 22, ['*', ['get', campo], .02215 * 256]]
+      const lado = ['interpolate', ['exponential', 2], ['zoom'], 14, ['*', ['get', 'd'], .02215], 22, ['*', ['get', 'd'], .02215 * 256]]
       // places already named by their landmark label
       const ajenos = ['!', ['in', ['get', 'nombre'], ['literal', ['Palace of Cortés, Cuernavaca', 'Museo De Hernan Cortez', 'Museo Regional Cuauhnahuac', 'Museo Regional de los Pueblos de Morelos', 'Catedral de la Asunción de María', 'Catedral de Cuernavaca', 'Templo y Ex Convento de Nuestra Señora de la Asunción', 'Templo de la Tercera Orden de San Francisco', 'Capilla del Carmen', 'Palacio de Gobierno', 'Teatro Ocampo', 'El Calvario', 'El Chapitel', 'Parroquia de San José El Calvario', 'Teopanzolco', 'Centro Cultural Teopanzolco', 'Fuente Magna', 'Parroquia de Nuestra Señora de Guadalupe (El Sagrario)', 'Museo Morelense de Arte Contemporáneo Juan Soriano']]]]
       layers.push(
@@ -300,13 +336,16 @@
         tema('agua', 'fill', 'areas', { filter: agua, paint: { 'fill-color': TIPOS.agua[1] } }),
         tema('agua-rios', 'line', 'rios', { paint: { 'line-color': TIPOS.agua[1], 'line-width': metros(5, .8) } }),
         // sidewalk, kerb, asphalt and lane marks; ciudad-worker.js and ciudad.js repeat them next to parks
-        calles('banquetas', ['residential', ...MAYORES], { 'line-color': '#ddd2bf', 'line-width': orilla(9.7, 14), 'line-opacity': DE_CERCA }, 14),
-        calles('guarnicion', ['residential', ...MAYORES], { 'line-color': '#b8ad9b', 'line-width': orilla(6.9, 10.4), 'line-opacity': DE_CERCA }, 14),
-        calles('pedestres', ['pedestrian'], { 'line-color': '#d3b78c', 'line-width': metros(5, .6) }),
-        calles('calles-servicio', ['service'], { 'line-color': '#b3ada3', 'line-width': metros(4.5, .4) }),
-        calles('calles-menores', ['residential'], { 'line-color': '#a39e96', 'line-width': metros(6.5, .5) }),
-        calles('calles-mayores', MAYORES, { 'line-color': '#8c8882', 'line-width': metros(10, 1) }),
-        calles('rayas', MAYORES, { 'line-color': '#f4ecd8', 'line-width': metros(.24, 0), 'line-dasharray': [12.5, 20.8] }, 16, 'butt'),
+        calles('banquetas', ['menor', 'mayor'], { 'line-color': '#ddd2bf', 'line-width': propio('b', .5), 'line-opacity': DE_CERCA }, 14),
+        calles('guarnicion', ['menor', 'mayor'], { 'line-color': '#b8ad9b', 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, ['*', ['+', ['get', 'w'], 4], .02215], 22, ['*', ['+', ['get', 'w'], 4], .02215 * 256]], 'line-opacity': DE_CERCA }, 14),
+        calles('pedestres', ['peatonal'], { 'line-color': '#d3b78c', 'line-width': propio('w', .6) }),
+        calles('calles-servicio', ['servicio'], { 'line-color': '#b3ada3', 'line-width': propio('w', .4) }),
+        calles('calles-menores', ['menor'], { 'line-color': '#a39e96', 'line-width': propio('w', .5) }),
+        calles('calles-mayores', ['mayor'], { 'line-color': '#8c8882', 'line-width': propio('w', 1) }),
+        rayas('raya-orilla', 'orilla', { 'line-color': '#f4ecd8', 'line-width': metros(.15, 0), 'line-offset': lado }, 16.5),
+        rayas('raya-eje', 'eje', { 'line-color': '#dcb04a', 'line-width': metros(.18, 0) }, 16),
+        rayas('raya-carril', 'carril', { 'line-color': '#f4ecd8', 'line-width': metros(.2, 0), 'line-offset': lado, 'line-dasharray': [15, 25] }, 16),
+        rayas('cebra', 'cebra', { 'line-color': '#f4ecd8', 'line-width': metros(3, 0), 'line-dasharray': [.16, .17] }, 16.5),
         // plain blocks for the wide view only; from zoom 15 on, ciudad.js draws the detailed city
         tema('volumen', 'fill-extrusion', 'edificios', {
           // tiles near a tilted camera belong to the next level, so the switch at 15 is made with opacity
@@ -317,10 +356,10 @@
             'fill-extrusion-height': ['get', 'height'],
           },
         }),
-        tema('lugar-punto', 'circle', 'lugares', { minzoom: 13, filter: ajenos, paint: { 'circle-radius': 4.5, 'circle-color': color('#555'), 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } }),
+        tema('lugar-punto', 'circle', 'lugares', { minzoom: 13, filter: ajenos, layout: { visibility: 'none' }, paint: { 'circle-radius': 4.5, 'circle-color': color('#555'), 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } }),
         tema('lugar-nombre', 'symbol', 'lugares', { source: 'nombres',
           minzoom: 14, filter: ajenos,
-          layout: { 'text-field': ['get', 'nombre'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, .9], 'text-anchor': 'top', 'text-max-width': 9 },
+          layout: { visibility: 'none', 'text-field': ['get', 'nombre'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, .9], 'text-anchor': 'top', 'text-max-width': 9 },
           paint: { 'text-color': '#1f2421', 'text-halo-color': '#faf8f4', 'text-halo-width': 1.6 },
         }),
       )
@@ -351,9 +390,11 @@
         }
         onRemove(map) { map.off('move', this.pintar); this.caja.remove() }
       }
+      // it opens on the historic centre of Cuernavaca, seen from the south-west; the house button shows the whole state
+      const CENTRO = { center: innerWidth <= 700 ? [-99.2355, 18.9209] : [-99.2359, 18.9211], zoom: innerWidth <= 700 ? 16.2 : 16.9, pitch: 58, bearing: 32 }
       const map = new maplibregl.Map({
         container: 'map',
-        bounds: MORELOS, fitBoundsOptions: { padding: margen() }, pitch: 30, bearing: 0, maxPitch: 75, maxZoom: 20.5,
+        ...CENTRO, maxPitch: 75, maxZoom: 20.5,
         // more than 1.5 device pixels per point costs a lot and shows little
         pixelRatio: Math.min(devicePixelRatio, ligero ? 1 : 1.5), canvasContextAttributes: { antialias: !ligero },
         style: { version: 8, glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf', sources, terrain: { source: 'terrain', exaggeration: 1 }, layers },
@@ -381,9 +422,20 @@
         popup.remove()
         volar({ center: center.toArray?.() ?? [center.lng, center.lat], zoom, pitch: 30, bearing: 0 })
       })
+      const aviso = document.createElement('div')
+      aviso.id = 'aviso'
+      aviso.setAttribute('role', 'status')
+      document.body.append(aviso)
+      let quita
+      const botonHora = boton(i18n.t('timeNext'), '<path d="M12 3v2M12 19v2M4.6 4.6 6 6M18 18l1.4 1.4M3 12h2M19 12h2M4.6 19.4 6 18"/><path d="M12 8a4 4 0 1 0 4 4 3 3 0 0 1-4-4z"/><path d="M18 6l1.4-1.4"/>', async () => {
+        aviso.textContent = (await import('./hora.js')).siguienteMomento()
+        aviso.classList.add('visto')
+        clearTimeout(quita)
+        quita = setTimeout(() => aviso.classList.remove('visto'), 1600)
+      })
       const botonAndar = boton(i18n.t('freeEnter'), '<circle cx="13" cy="4.5" r="2"/><path d="m12.5 8.5-1.5 6 3.5 2.5 1 5M11 14.5 8 21M12.5 8.5 8.5 10.5V14M12.5 8.5l2.5 3.5 3 1"/>', () => modo && (document.body.classList.contains('caminando') ? modo.salir() : modo.entrar()))
       map.addControl({
-        onAdd() { const caja = this.caja = document.createElement('div'); caja.className = 'maplibregl-ctrl maplibregl-ctrl-group'; caja.append(botonInicio, botonLibre, botonAndar); return caja },
+        onAdd() { const caja = this.caja = document.createElement('div'); caja.className = 'maplibregl-ctrl maplibregl-ctrl-group'; caja.append(botonInicio, botonLibre, botonHora, botonAndar); return caja },
         onRemove() { this.caja.remove() },
       }, 'top-right')
       addEventListener('keydown', e => {
@@ -440,7 +492,7 @@
         li.append(dot, label)
         document.querySelector('#key').append(li)
       }
-      for (const box of document.querySelectorAll('#capas input')) box.onchange = () => {
+      for (const box of document.querySelectorAll('#capas input[data-group]')) box.onchange = () => {
         for (const { id } of map.getStyle().layers) {
           if (id === box.dataset.group || id.startsWith(box.dataset.group + '-')) map.setLayoutProperty(id, 'visibility', box.checked ? 'visible' : 'none')
         }
@@ -502,16 +554,6 @@
           li.append(btn)
           document.querySelector('#monumentos ul').append(li)
         }
-        const poner = () => {
-          map.addSource('monumentos', { type: 'geojson', data: { type: 'FeatureCollection', features: monumentos.map((m, i) => ({ type: 'Feature', id: i, geometry: { type: 'Point', coordinates: m.centro }, properties: { nombre: m.nombre, orden: -m.radio } })) } })
-          map.addLayer({
-            id: 'lugar-monumento', type: 'symbol', source: 'monumentos', minzoom: 13.5,
-            layout: { 'text-field': ['get', 'nombre'], 'text-font': ['Noto Sans Regular'], 'text-size': 13, 'text-max-width': 9, 'symbol-sort-key': ['get', 'orden'] },
-            paint: { 'text-color': '#8b2243', 'text-halo-color': '#faf8f4', 'text-halo-width': 2, 'text-opacity': ['interpolate', ['linear'], ['zoom'], 17, 1, 17.6, 0] },
-          })
-        }
-        if (map.getLayer('lugar-punto')) poner()
-        else map.once('style.load', poner)
       })
 
       const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -582,6 +624,7 @@
         libre(document.body.classList.contains('libre'))
         botonInicio.title = botonInicio.ariaLabel = i18n.t('seeAll')
         botonAndar.title = botonAndar.ariaLabel = i18n.t('freeEnter')
+        botonHora.title = botonHora.ariaLabel = i18n.t('timeNext')
         if (lastPopup && popup.isOpen()) renderPopup(lastPopup)
       })
     </script>
@@ -589,6 +632,7 @@
       const calle = document.querySelector('#calle')
       import('./ciudad.js').then(async m => {
         ciudad = m
+        import('./letreros.js')
         modo = await import('./libre.js')
         calle.disabled = false
         calle.onclick = () => modo.entrar()

@@ -6,12 +6,19 @@ import Pbf from 'https://cdn.jsdelivr.net/npm/pbf@4.0.1/+esm'
 import earcut from 'https://cdn.jsdelivr.net/npm/earcut@3.0.1/+esm'
 
 const Z = 14, EXT = 4096, TROZOS = 4, HONDO = 6, CIRC = 40075016.686
-let mapa, limpia, colores, jardines
+let mapa, vias, limpia, colores, jardines, puentes
 
 onmessage = async ({ data }) => {
   if (data.inicio) {
     mapa = new PMTiles(data.inicio.pmtiles)
+    vias = new PMTiles(data.inicio.vias)
     ;({ limpia, colores } = data.inicio)
+    // raised streets, see scripts/vias/generar.mjs: [width dm, lanes, one way, rank, footbridge, flags per piece, lng lat steps, heights dm]
+    puentes = fetch(data.inicio.puentes).then(r => r.ok ? r.json() : []).catch(() => []).then(l => l.map(([w, n, o, r, pie, marcas, plano, y]) => {
+      const ll = []
+      for (let i = 0, x = 0, z = 0; i < plano.length; i += 2) { x += plano[i]; z += plano[i + 1]; ll.push([x / 1e6, z / 1e6]) }
+      return { w: w / 10, n, o, r, pie, marcas, ll, y: y.map(v => v / 10), caja: [Math.min(...ll.map(p => p[0])), Math.min(...ll.map(p => p[1])), Math.max(...ll.map(p => p[0])), Math.max(...ll.map(p => p[1]))] }
+    }))
     // the city still works without the garden detail
     jardines = fetch(data.inicio.jardines).then(r => r.ok ? r.json() : null).catch(() => null)
     return
@@ -70,7 +77,8 @@ class Trozo {
 }
 
 async function tesela(tx, ty) {
-  const [bruto, h, jar] = await Promise.all([mapa.getZxy(Z, tx, ty), relieve(tx, ty), jardines])
+  const [bruto, brutoVias, h, jar, pts3] = await Promise.all([mapa.getZxy(Z, tx, ty), vias.getZxy(Z, tx, ty), relieve(tx, ty), jardines, puentes])
+  const capasVias = brutoVias ? new VectorTile(new Pbf(new Uint8Array(brutoVias.data))).layers : {}
   const capas = bruto ? new VectorTile(new Pbf(new Uint8Array(bruto.data))).layers : {}
   const n = 2 ** Z, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + 0.5) / n)))
   const m = CIRC * Math.cos(lat) / n / EXT, medio = EXT / 2
@@ -145,6 +153,8 @@ async function tesela(tx, ty) {
     }
   }
 
+  // streets come on a finer grid
+  const deVias = (nombre, fn) => { const l = capasVias[nombre]; if (l) for (let i = 0; i < l.length; i++) { const f = l.feature(i), k = EXT / f.extent; fn(f.properties, f.loadGeometry().map(r => r.map(p => ({ x: p.x * k, y: p.y * k })))) } }
   const capa = (nombre, fn) => { const l = capas[nombre]; if (l) for (let i = 0; i < l.length; i++) fn(l.feature(i)) }
   const huellas = [], solidos = { pts: [], ini: [], alto: [] }
   // plan of everything that stops a walker, in tile metres
@@ -280,7 +290,7 @@ async function tesela(tx, ty) {
     const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / L * w, ny = (b.x - a.x) / L * w, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2
     return [[0, 0], [nx, ny], [-nx, -ny]].some(([ex, ey]) => secas.some(q => enArea(x + ex, y + ey, q)))
   }
-  const vias = { service: [4.5, 0], residential: [6.5, 1, 9.7, 6.9], pedestrian: [5, 2], tertiary: [10, 3, 14, 10.4], secondary: [10, 3, 14, 10.4], primary: [10, 3, 14, 10.4] }, repintar = [], RIO = 3
+  const repintar = [], RIO = 3
   const porTramos = (l, ancho, tono, clase) => {
     let tramo = []
     const soltar = () => { if (tramo.length > 1) repintar.push([tramo, ancho, clase, tono]); tramo = [] }
@@ -299,20 +309,29 @@ async function tesela(tx, ty) {
   }
   if (secas.length) {
     capa('rios', f => { for (const l of f.loadGeometry()) porTramos(l, 5, 0, RIO) })
-    capa('calles', f => { const v = vias[f.properties.class]; if (v) for (const l of f.loadGeometry()) {
-      if (v[2]) { porTramos(l, v[2], -2, CALLE); porTramos(l, v[3], -1, CALLE) }
-      porTramos(l, v[0], v[1], CALLE)
-    } })
-    // lane marks: 3 m painted, 5 m not, as on the map
-    for (const [l, , clase, tono] of [...repintar]) {
-      if (clase !== CALLE || tono !== 3) continue
-      let van = 0
-      for (let i = 1; i < l.length; i++) {
-        const a = l[i - 1], b = l[i], L = Math.hypot(b.x - a.x, b.y - a.y) / U, en = m => ({ x: a.x + (b.x - a.x) * m / L, y: a.y + (b.y - a.y) * m / L })
-        for (let m = -(van % 8); m < L; m += 8) if (Math.min(L, m + 3) > Math.max(0, m)) repintar.push([[en(Math.max(0, m)), en(Math.min(L, m + 3))], 0.24, CALLE, 4])
-        van += L
+    const TONO = { servicio: 0, menor: 1, peatonal: 2, mayor: 3 }
+    deVias('calles', (p, ls) => {
+      if (p.e !== undefined) return
+      for (const l of ls) {
+        if (p.b) { porTramos(l, p.b / 10, -2, CALLE); porTramos(l, (p.w + 4) / 10, -1, CALLE) }
+        porTramos(l, p.w / 10, TONO[p.k], CALLE)
       }
-    }
+    })
+    // lane marks, as on the map: 3 m painted, 5 m not
+    deVias('rayas', (p, ls) => {
+      for (const l of ls) {
+        let van = 0
+        for (let i = 1; i < l.length; i++) {
+          const a = l[i - 1], b = l[i], L = Math.hypot(b.x - a.x, b.y - a.y) / U, nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L, d = p.d / 10
+          const en = m => ({ x: a.x + (b.x - a.x) * m / L + nx * d, y: a.y + (b.y - a.y) * m / L + ny * d })
+          if (L < 0.05 || !orilla(a, b, 1)) { van += L; continue }
+          if (p.t === 'cebra') for (let m = 0.25; m < L; m += 1) { const q = en(m), s = 1.5; repintar.push([[{ x: q.x - nx * s, y: q.y - ny * s }, { x: q.x + nx * s, y: q.y + ny * s }], 0.48, CALLE, 4]) }
+          else if (p.t === 'carril') for (let m = -(van % 8); m < L; m += 8) { if (Math.min(L, m + 3) > Math.max(0, m)) repintar.push([[en(Math.max(0, m)), en(Math.min(L, m + 3))], 0.2, CALLE, 4]) }
+          else repintar.push([[en(0), en(L)], 0.17, CALLE, p.t === 'eje' ? 5 : 4])
+          van += L
+        }
+      }
+    })
     const turno = t => t === 2 ? -0.5 : t // sidewalks, kerbs, paved walks, asphalt, marks
     repintar.sort((p, q) => p[2] - q[2] || turno(p[3]) - turno(q[3]))
     for (const [l, ancho, clase, tono] of repintar) cinta(l, ancho, clase, tono)
@@ -424,19 +443,126 @@ async function tesela(tx, ty) {
     }
   }
 
-  // street centre lines for the simulated traffic
-  const rutas = []
-  capa('calles', f => {
-    const c = f.properties.class
-    if (!['primary', 'secondary', 'tertiary', 'residential'].includes(c)) return
-    for (const l of f.loadGeometry()) {
-      let total = 0
-      const pts = l.filter(p => p.x >= -64 && p.x <= EXT + 64 && p.y >= -64 && p.y <= EXT + 64).map(p => [X(p.x), alto(p.x, p.y), X(p.y)])
-      for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2])
-      if (total > 45) rutas.push({ pts, total, via: c !== 'residential' })
+  // ---------- raised streets ----------
+  const obra = { pos: [], nor: [], col: [], idx: [] }, pintura = { pos: [], nor: [], col: [], idx: [] }, cubiertas = []
+  const cerca3 = new Map()
+  {
+    const g = 0.004, [o, e] = [tx / n * 360 - 180, (tx + 1) / n * 360 - 180], laDe = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI, [no, su] = [laDe(ty), laDe(ty + 1)]
+    const cara = (m, a, b, c, d, nx, ny, nz, color) => { // a b c d around, seen from the normal
+      const k = m.pos.length / 3
+      for (const p of [a, b, c, d]) { m.pos.push(p[0], p[1], p[2]); m.nor.push(nx, ny, nz); m.col.push(color[0] / 255, color[1] / 255, color[2] / 255) }
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
+      const s = (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz
+      if (s > 0) m.idx.push(k, k + 1, k + 2, k, k + 2, k + 3); else m.idx.push(k, k + 2, k + 1, k, k + 3, k + 2)
     }
-  })
+    // linear light, and what faces the sun a little darker so that it ends up like the flat streets of the map
+    const tinta = (hex, k = 1) => rgb(hex).map(c => (c / 255) ** 2.2 * k * 255)
+    const ASFALTO = [tinta('#a39e96', 0.74), tinta('#8c8882', 0.74)], CONCRETO = tinta('#cdc5b6'), MURO = tinta('#b9b0a0'), SOMBRA = tinta('#8f887c'), PASARELA = tinta('#c3bcae', 0.8), BLANCA = tinta('#f4ecd8', 0.8), AMARILLA = tinta('#dcb04a', 0.8)
+    pts3.forEach((p, id) => {
+      if (p.caja[2] < o - g || p.caja[0] > e + g || p.caja[3] < su - g || p.caja[1] > no + g) return
+      const q = p.ll.map(aTesela), v = q.map((r, i) => [X(r.x), p.y[i], X(r.y)]), N = v.length
+      cerca3.set(id, { v })
+      const dir = v.slice(1).map((b, i) => { const a = v[i], L = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1; return [(b[0] - a[0]) / L, (b[2] - a[2]) / L, L] })
+      // sideways at each vertex, shared by the two pieces that meet there
+      const lat = v.map((_, i) => { const a = dir[Math.max(0, i - 1)], b = dir[Math.min(N - 2, i)], x = a[0] + b[0], z = a[1] + b[1], L = Math.hypot(x, z) || 1, k = 1 / Math.max(0.6, (x * b[0] + z * b[1]) / L); return [-z / L * k, x / L * k] })
+      const W = p.w / 2, losa = p.pie ? 0.35 : 0.9, baranda = p.pie ? 1.1 : 0.85, asfalto = p.pie ? PASARELA : ASFALTO[p.r > 1 ? 1 : 0]
+      const carriles = []
+      if (!p.pie && p.r > 1) {
+        const ancho = (p.w - (p.r === 5 ? 1.6 : 0.8)) / p.n
+        if (!p.o && p.n > 1) carriles.push([0, 0])
+        for (let c = 1; c < p.n; c++) { const d = (c - p.n / 2) * ancho; if (p.o || (p.n > 2 && Math.abs(d) > 0.5)) carriles.push([d, 1]) }
+        if (p.r === 5) carriles.push([W - 0.5, 2], [0.5 - W, 2])
+      }
+      let van = 0
+      for (let i = 0; i < N - 1; i++) {
+        const a = v[i], b = v[i + 1], [ux, uz, L] = dir[i], f = p.marcas[i], medio = { x: (q[i].x + q[i + 1].x) / 2, y: (q[i].y + q[i + 1].y) / 2 }, s0 = van
+        van += L
+        if (medio.x < 0 || medio.x >= EXT || medio.y < 0 || medio.y >= EXT || L < 0.02) continue
+        const en = (k, d, dy = 0) => { const r = k ? b : a, l = lat[i + k]; return [r[0] + l[0] * d, r[1] + dy, r[2] + l[1] * d] }
+        const suelo = d => [0, 1].map(k => { const r = en(k, d); return alto(r[0] / m + EXT / 2, r[2] / m + EXT / 2) }), ny = [0, 1, 0]
+        cara(obra, en(0, -W), en(1, -W), en(1, W), en(0, W), ...ny, asfalto)
+        const pte = f & 1, tierra = suelo(0), libre = Math.max(a[1] - tierra[0], b[1] - tierra[1])
+        cubiertas.push(a[0], a[2], b[0], b[2], a[1], b[1], W, pte ? losa : 0)
+        if (pte) cara(obra, en(0, -W, -losa), en(1, -W, -losa), en(1, W, -losa), en(0, W, -losa), 0, -1, 0, SOMBRA)
+        // the map draws dir with y south, so left in the generator (north up) is the negative side here
+        for (const [lado, bit] of [[-1, 2], [1, 4]]) {
+          if (f & bit) continue
+          const g = suelo(lado * W), nx = -uz * lado, nz = ux * lado, D = lado * W, bajo = k => pte ? -losa : Math.min(-0.1, g[k] - (k ? b : a)[1] - 0.8)
+          cara(obra, en(0, D), en(1, D), en(1, D, bajo(1)), en(0, D, bajo(0)), nx, 0, nz, pte ? CONCRETO : MURO)
+          if (!pte && libre < 1.2) continue
+          const d = D - lado * 0.22
+          cara(obra, en(0, D), en(1, D), en(1, D, baranda), en(0, D, baranda), nx, 0, nz, CONCRETO)
+          cara(obra, en(0, d), en(1, d), en(1, d, baranda), en(0, d, baranda), -nx, 0, -nz, CONCRETO)
+          cara(obra, en(0, d, baranda), en(1, d, baranda), en(1, D, baranda), en(0, D, baranda), ...ny, CONCRETO)
+        }
+        if (f & 8) for (const d of p.w > 8 ? [-W * 0.55, W * 0.55] : [0]) {
+          const r = p.pie ? 0.3 : 0.6, c = en(0, d), y1 = c[1] - losa, y0 = alto(c[0] / m + EXT / 2, c[2] / m + EXT / 2) - 1, e = (s, t, y) => [c[0] + ux * r * s - uz * r * t, y, c[2] + uz * r * s + ux * r * t]
+          for (const [s, t] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) cara(obra, e(s || -1, t || -1, y0), e(s || 1, t || 1, y0), e(s || 1, t || 1, y1), e(s || -1, t || -1, y1), ux * s - uz * t, 0, uz * s + ux * t, CONCRETO)
+        }
+        if (f & 16) for (const [d, tipo] of carriles) {
+          const punto = (k, o) => { const t = Math.max(0, Math.min(1, k / L)), A = en(0, d + o, 0.03), B = en(1, d + o, 0.03); return A.map((x, j) => x + (B[j] - x) * t) }
+          for (let k = tipo === 1 ? -(s0 % 8) : 0; k < L; k += tipo === 1 ? 8 : L) { const k0 = Math.max(0, k), k1 = tipo === 1 ? Math.min(L, k + 3) : L; if (k1 > k0) cara(pintura, punto(k0, -0.1), punto(k1, -0.1), punto(k1, 0.1), punto(k0, 0.1), ...ny, tipo ? BLANCA : AMARILLA) }
+        }
+      }
+      // round ends, so streets that meet up there leave no notch
+      if (!p.pie) for (const i of [0, N - 1]) {
+        if (q[i].x < 0 || q[i].x >= EXT || q[i].y < 0 || q[i].y >= EXT) continue
+        const k = obra.pos.length / 3, c = v[i]
+        for (let a = 0; a <= 12; a++) { const g = a / 12 * Math.PI * 2; obra.pos.push(...(a ? [c[0] + Math.cos(g) * W, c[1] - 0.015, c[2] + Math.sin(g) * W] : [c[0], c[1] - 0.015, c[2]])); obra.nor.push(0, 1, 0); obra.col.push(...asfalto.map(x => x / 255)) }
+        for (let a = 1; a <= 12; a++) obra.idx.push(k, k + (a % 12) + 1, k + a)
+      }
+    })
+  }
 
+  // ---------- network for the simulated traffic ----------
+  // Streets cut at every junction. Ends carry their place in the whole map, so streets of two tiles join.
+  const red = { pts: [], ini: [0], dato: [], punta: [] }
+  {
+    const lineas = [], uso = new Map(), K = p => Math.round(p.x * 2) * 65536 + Math.round(p.y * 2)
+    deVias('calles', (p, ls) => {
+      if (p.k !== 'mayor' && p.k !== 'menor') return
+      const alza = p.e !== undefined && cerca3.get(p.e)?.v
+      for (const l of ls) {
+        // only the part inside this tile
+        let t = []
+        const cierra = () => { if (t.length > 1) { lineas.push([p, t]); t.forEach((q, i) => uso.set(q.k, (uso.get(q.k) ?? 0) + (i && i < t.length - 1 ? 2 : 1))) } t = [] }
+        const pon = q => {
+          let y = alto(q.x, q.y)
+          if (alza) { let d = Infinity; const x = X(q.x), z = X(q.y); for (let i = 1; i < alza.length; i++) { const a = alza[i - 1], b = alza[i], dx = b[0] - a[0], dz = b[2] - a[2], k = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz || 1))), e = Math.hypot(x - a[0] - dx * k, z - a[2] - dz * k); if (e < d) { d = e; y = a[1] + (b[1] - a[1]) * k } } }
+          t.push({ x: q.x, y: q.y, h: y, k: K(q) })
+        }
+        for (let i = 1; i < l.length; i++) {
+          const a = l[i - 1], b = l[i]
+          let k0 = 0, k1 = 1
+          for (const [p0, d] of [[a.x, b.x - a.x], [a.y, b.y - a.y]]) {
+            if (Math.abs(d) < 1e-9) { if (p0 < 0 || p0 > EXT) k1 = -1; continue }
+            const u = -p0 / d, w = (EXT - p0) / d
+            k0 = Math.max(k0, Math.min(u, w)); k1 = Math.min(k1, Math.max(u, w))
+          }
+          if (k0 >= k1) { cierra(); continue }
+          const en = k => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k })
+          if (!t.length) pon(k0 ? en(k0) : a)
+          pon(k1 < 1 ? en(k1) : b)
+          if (k1 < 1) cierra()
+        }
+        cierra()
+      }
+    })
+    for (const [p, l] of lineas) {
+      let a = 0
+      for (let i = 1; i < l.length; i++) {
+        if (i < l.length - 1 && uso.get(l[i].k) < 3) continue
+        for (let k = a; k <= i; k++) red.pts.push(X(l[k].x), l[k].h, X(l[k].y))
+        red.ini.push(red.pts.length / 3)
+        red.dato.push(p.w / 10, p.n ?? 1, p.o ?? 0, p.r)
+        red.punta.push(tx + l[a].x / EXT, ty + l[a].y / EXT, tx + l[i].x / EXT, ty + l[i].y / EXT)
+        a = i
+      }
+    }
+  }
+  const rutas = { pts: new Float32Array(red.pts), ini: new Uint32Array(red.ini), dato: new Float32Array(red.dato), punta: new Float64Array(red.punta) }
+  const hecho = q => q.idx.length ? { pos: new Float32Array(q.pos), nor: new Float32Array(q.nor), col: new Float32Array(q.col), idx: new Uint32Array(q.idx) } : null
+  const puente = { obra: hecho(obra), pintura: hecho(pintura), cubiertas: new Float32Array(cubiertas) }
   const alturas = new Float32Array(129 * 129)
   for (let j = 0; j < 129; j++) for (let i = 0; i < 129; i++) alturas[j * 129 + i] = alto(i * 32, j * 32)
   const buffers = [alturas.buffer]
@@ -454,5 +580,6 @@ async function tesela(tx, ty) {
   if (jardin) buffers.push(jardin.pos.buffer, jardin.dat.buffer, jardin.idx.buffer)
   const plantas = { pts: new Float32Array(solidos.pts), ini: new Uint32Array([...solidos.ini, solidos.pts.length / 2]), alto: new Float32Array(solidos.alto) }
   buffers.push(plantas.pts.buffer, plantas.ini.buffer, plantas.alto.buffer)
-  return { datos: { plantas, jardin, matas: matasListas, x: tx, y: ty, lado: EXT * m, mallas, arboles, rutas, alturas }, buffers }
+  for (const q of [puente.obra, puente.pintura, rutas]) if (q) for (const v of Object.values(q)) buffers.push(v.buffer)
+  return { datos: { puente, plantas, jardin, matas: matasListas, x: tx, y: ty, lado: EXT * m, mallas, arboles, rutas, alturas }, buffers }
 }

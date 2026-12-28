@@ -708,7 +708,7 @@ export const MODELOS = [
     },
   },
   {
-    id: 'mmac-juan-soriano', mira: 235, name: 'Museo Morelense de Arte Contemporáneo Juan Soriano', ref: [-99.230481, 18.923093],
+    id: 'mmac-juan-soriano', campanas: false, mira: 235, name: 'Museo Morelense de Arte Contemporáneo Juan Soriano', ref: [-99.230481, 18.923093],
     fotos: ['Museo Morelense de Arte Contemporáneo Juan Soriano.jpg', 'Ave en la entrada del Museo Morelense de Arte Contemporáneo Juan Soriano.jpg'],
     nota: 'Volúmenes de concreto blanco con el ave de Juan Soriano en el acceso.',
     limpia: [[[-33, -20], [33, -17], [33, 8], [-9, 8], [-9, 16], [-29, 16], [-33, 6]]],

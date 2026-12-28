@@ -3,6 +3,8 @@
 // Cars, windows, roof colours, water tanks, hedges and most trees are illustrative; jardines.json holds the surveyed ones.
 /* global map, maplibregl, TIPOS, ligero */
 import * as THREE from 'three'
+import { crearTrafico, rasante } from './trafico.js'
+import { alCambiar, cieloDe } from './hora.js'
 
 export const ZOOM_CIUDAD = 15
 const Z = 14, N = 2 ** Z, CIRC = 40075016.686
@@ -15,7 +17,8 @@ const indice = await fetch('./monumentos/indice.json').then(r => r.json())
 // ---------- scene ----------
 const escena = new THREE.Scene(), camara = new THREE.Camera()
 const sol = new THREE.DirectionalLight('#fff1da', 2.9), DIR_SOL = new THREE.Vector3(-0.62, 0.95, 0.5).normalize()
-escena.add(sol, sol.target, new THREE.HemisphereLight('#dbe9fb', '#c2ae90', 2.1))
+const cielo = new THREE.HemisphereLight('#dbe9fb', '#c2ae90', 2.1)
+escena.add(sol, sol.target, cielo)
 sol.castShadow = true
 sol.shadow.mapSize.setScalar(2048)
 sol.shadow.bias = -0.0006
@@ -30,12 +33,13 @@ const aEscena = m => [(m.x - ancla.x) / unidad, (m.y - ancla.y) / unidad]
 const unidadDe = () => ({ ancla, unidad })
 const metros = lat => 1 / (CIRC * Math.cos(lat * Math.PI / 180))
 
-const comun = { uLejos: { value: new THREE.Vector2(3.2, 8) }, uFoco: { value: 1000 }, uBruma: { value: new THREE.Color('#e9dfcc') }, uPaseo: { value: 0 } }
+const comun = { uLejos: { value: new THREE.Vector2(3.2, 8) }, uFoco: { value: 1000 }, uBruma: { value: new THREE.Color('#e9dfcc') }, uPaseo: { value: 0 }, uSuelo: { value: new THREE.Vector3(1, 1, 1) }, uLuces: { value: 0 }, uSombra: { value: 0.34 } }
 const conBruma = shader => {
   Object.assign(shader.uniforms, comun)
   shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLejos;\nuniform float uFoco;')
     .replace('#include <project_vertex>', '#include <project_vertex>\nvLejos = gl_Position.w / uFoco;')
-  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLejos;\nuniform vec2 uLejos;\nuniform vec3 uBruma;')
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLejos;\nuniform vec2 uLejos;\nuniform vec3 uBruma;\nuniform float uLuces;\nvec3 luzPropia = vec3(0.0);')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += luzPropia;')
     .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, uBruma, 0.8 * smoothstep(uLejos.x, uLejos.y, vLejos));\n#include <opaque_fragment>')
 }
 const RUIDO = `
@@ -81,6 +85,10 @@ matEdificio.onBeforeCompile = shader => {
       else vidrio = mix(vidrio, vec3(0.6), banda(abs(fu), -1.0, 0.03, w) * 0.7);
       float ciego = step(0.1, r);
       vec3 cerca = mix(mix(base, base * 1.18 + 0.03, marco * ciego), vidrio, hueco * ciego);
+      // after dark some rooms have the light on, each with its own tone
+      float cuarto = azar(vec2(k * 1.7 + semilla * 31.0, piso * 2.3 + 5.0)), prende = step(0.62, cuarto) * uLuces;
+      vec3 foco = mix(vec3(1.0, 0.56, 0.22), vec3(0.85, 0.82, 0.7), step(0.9, cuarto)) * (0.45 + 0.55 * fract(cuarto * 17.0));
+      luzPropia = mix(foco * hueco * ciego * prende * (puerta ? 0.25 : 1.0), vec3(1.0, 0.6, 0.28) * (0.04 + 0.3 * step(0.7, azar(vec2(k * 1.7 + semilla * 31.0, piso * 2.3 + 5.0))) * (1.0 - smoothstep(1.2, 4.0, px))) * uLuces, lejos);
       base = mix(cerca, mix(base, vec3(0.1, 0.12, 0.13), 0.24), lejos);
       base *= 1.0 - 0.18 * banda(fv, -0.02, 0.1, w) * step(0.5, piso) * (1.0 - lejos);
     }
@@ -94,16 +102,18 @@ matEdificio.onBeforeCompile = shader => {
 // attributes used by the shadow pass are only positions, so the default depth material is enough
 
 // Landmarks: stone joints, tiles and weathering follow the _PANEL tag of each surface
-const PATRON = { mamposteria: 1, 'piedra-oscura': 1, tezontle: 2, cantera: 2, 'cantera-gris': 2, teja: 3, agua: 5, vidrio: 6, concreto: 7 }
-const matMonumento = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+const PATRON = { mamposteria: 1, 'piedra-oscura': 1, tezontle: 2, cantera: 2, 'cantera-gris': 2, teja: 3, agua: 5, vidrio: 6, concreto: 7, vano: 8, dorado: 9, bronce: 9, herreria: 9, verde: 10 }
+const MATERIALES = 32, paleta = Array.from({ length: MATERIALES }, () => new THREE.Vector4(1, 1, 1, 0)), indicePaleta = new Map()
+const matMonumento = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })
 matMonumento.onBeforeCompile = shader => {
   conBruma(shader)
+  shader.uniforms.uPaleta = { value: paleta }
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute float aPatron;\nvarying float vPatron;\nvarying vec3 vLocal;\nvarying vec3 vNorL;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPatron = aPatron; vLocal = position; vNorL = normal;\nif (position.y < 0.003) transformed.y -= 9.0;')
+    .replace('#include <common>', `#include <common>\nattribute vec4 aDato;\nuniform vec4 uPaleta[${MATERIALES}];\nvarying float vPatron;\nvarying vec3 vTinta;\nvarying float vAire;\nvarying vec3 vLocal;\nvarying vec3 vNorL;`)
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 tinta = uPaleta[int(aDato.x + 0.5)];\nvPatron = tinta.w; vTinta = tinta.rgb; vAire = aDato.y / 255.0; vLocal = position; vNorL = normal;\nif (position.y < 0.003) { transformed.y -= 9.0; vLocal.y -= 9.0; }')
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vPatron;\nvarying vec3 vLocal;\nvarying vec3 vNorL;' + RUIDO)
-    .replace('#include <color_fragment>', `#include <color_fragment>
+    .replace('#include <common>', '#include <common>\nvarying float vPatron;\nvarying vec3 vTinta;\nvarying float vAire;\nvarying vec3 vLocal;\nvarying vec3 vNorL;\nfloat relieve = 0.0;' + RUIDO)
+    .replace('#include <color_fragment>', `diffuseColor.rgb = vTinta;
   vec3 nl = normalize(vNorL);
   bool plano = abs(nl.y) > 0.75;
   vec2 q = plano ? vLocal.xz : vec2(dot(vLocal.xz, normalize(vec2(-nl.z, nl.x) + 1e-5)), vLocal.y);
@@ -119,12 +129,14 @@ matMonumento.onBeforeCompile = shader => {
       if (d < d1) { d2 = d1; d1 = d; id = o.x; } else if (d < d2) d2 = d;
     }
     float junta = smoothstep(0.03, 0.16, sqrt(d2) - sqrt(d1));
-    tono = mix(mix(1.32, 0.72 + 0.55 * id, junta), 1.0, smoothstep(0.12, 0.6, px));
+    relieve = junta * 0.03 * (1.0 - smoothstep(0.015, 0.06, px));
+    tono = mix(mix(1.24, 0.72 + 0.55 * id, junta), 1.0, smoothstep(0.12, 0.6, px));
   } else if (vPatron < 2.5 && vPatron > 1.5) {
     vec2 p = q / vec2(0.62, 0.34); p.x += 0.5 * mod(floor(p.y), 2.0);
     vec2 f = abs(fract(p) - 0.5); float a = azar(floor(p));
     float junta = max(smoothstep(0.46, 0.49, f.x), smoothstep(0.43, 0.48, f.y));
-    tono = mix((0.9 + 0.2 * a) * (1.0 - 0.28 * junta), 1.0, smoothstep(0.06, 0.3, px));
+    relieve = -junta * 0.008 * (1.0 - smoothstep(0.008, 0.03, px));
+    tono = mix((0.9 + 0.2 * a) * (1.0 - 0.22 * junta), 1.0, smoothstep(0.06, 0.3, px));
   } else if (vPatron < 3.5 && vPatron > 2.5) {
     vec2 h = normalize(vec2(-nl.z, nl.x) + 1e-5);
     float s = dot(vLocal.xz, h), t = dot(vLocal.xz, vec2(h.y, -h.x));
@@ -132,14 +144,30 @@ matMonumento.onBeforeCompile = shader => {
     tono = mix(0.72 + 0.4 * abs(sin(s * 14.0)) - 0.14 * step(0.86, fract(t * 2.6)) + 0.16 * (azar(floor(vec2(s * 4.456, t * 2.6))) - 0.5), 0.97, smoothstep(0.05, 0.25, ancho));
   } else if (vPatron < 6.5 && vPatron > 5.5) {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.64, 0.75), 0.35 * nube(q * 0.4));
-  } else if (vPatron > 6.5) {
+  } else if (vPatron < 7.5 && vPatron > 6.5) {
     tono = 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.03 + px, abs(fract(q.y / 0.6) - 0.5) * 0.6)) * (1.0 - smoothstep(0.1, 0.5, px));
   }
+  if (vPatron > 9.5) tono = 0.75 + 0.5 * nube(vec2(q.x * 9.0 + vLocal.z * 7.0, q.y * 9.0));
   if (vPatron < 4.5) {
     tono *= 0.9 + 0.18 * nube(q * 0.3 + 7.0);
     if (!plano) tono *= mix(0.8, 1.0, smoothstep(0.0, 1.6, vLocal.y)) * (1.0 - 0.14 * nube(vec2(q.x * 1.4, q.y * 0.14)));
   }
-  diffuseColor.rgb *= tono;`)
+  // corners, reveals and eaves see less sky (worked out in Blender)
+  diffuseColor.rgb *= tono * mix(vec3(0.5, 0.46, 0.44), vec3(1.0), vAire);
+  if (uLuces > 0.0) {
+    // lit rooms, and floodlights at the foot of the walls
+    if (abs(vPatron - 6.0) < 0.5) luzPropia = vec3(1.0, 0.62, 0.3) * 0.75 * uLuces;
+    else if (abs(vPatron - 8.0) < 0.5) luzPropia = vec3(1.0, 0.5, 0.2) * 0.1 * uLuces;
+    else if (!plano) luzPropia = diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * uLuces * (0.12 + 0.75 * exp(-max(vLocal.y - 0.6, 0.0) / 6.5)) * mix(0.35, 1.0, vAire);
+  }`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    // the joints are sunk: tilt the normal with the slope of the relief
+    vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), r1 = cross(dy, normal), r2 = cross(normal, dx);
+    float det = dot(dx, r1);
+    vec3 grad = sign(det) * (dFdx(relieve) * r1 + dFdy(relieve) * r2);
+    normal = normalize(abs(det) * normal - grad);
+  }`)
 }
 
 // Park ground: drawn over the map before anything else, and it fades into the map colour far away.
@@ -170,6 +198,7 @@ const matJardin = new THREE.ShaderMaterial({
   }`,
   fragmentShader: `
   uniform vec2 uLejos;
+  uniform vec3 uSuelo;
   varying vec3 vP;
   varying float vLejos;
   flat varying vec2 vTipo;
@@ -210,7 +239,7 @@ const matJardin = new THREE.ShaderMaterial({
       float grano = 1.0 + 0.07 * (nube(q * 0.6) - 0.5) + 0.1 * (azar(floor(q * 22.0)) - 0.5) * (1.0 - smoothstep(0.015, 0.05, px));
       c = tono < -1.5 ? vec3(0.867, 0.824, 0.749) : tono < -0.5 ? vec3(0.722, 0.678, 0.608)
         : tono < 0.5 ? vec3(0.702, 0.678, 0.639) * grano : tono < 1.5 ? vec3(0.639, 0.620, 0.588) * grano
-        : tono < 2.5 ? vec3(0.827, 0.718, 0.549) : tono < 3.5 ? vec3(0.549, 0.533, 0.510) * grano : vec3(0.957, 0.925, 0.847);
+        : tono < 2.5 ? vec3(0.827, 0.718, 0.549) : tono < 3.5 ? vec3(0.549, 0.533, 0.510) * grano : tono < 4.5 ? vec3(0.957, 0.925, 0.847) : vec3(0.863, 0.690, 0.290);
       if (tono < -1.5) { vec2 f = abs(fract(q / 1.5) - 0.5); c *= 1.0 - 0.12 * smoothstep(0.48 - px, 0.5, max(f.x, f.y)) * (1.0 - smoothstep(0.1, 0.4, px)); }
     } else if (clase > 6.5) {
       c = vec3(0.67, 0.62, 0.54) * (0.95 + 0.1 * nube(q * 1.3)); // stone kerb
@@ -218,14 +247,48 @@ const matJardin = new THREE.ShaderMaterial({
       c = vec3(0.80, 0.735, 0.625) * laja(q, px, 0.7) * (0.96 + 0.08 * nube(q * 0.3));
       if (clase > 5.5) c *= 1.0 - 0.22 * step(0.72, fract(vP.y / 0.17)) * (1.0 - smoothstep(0.05, 0.3, px));
     }
-    gl_FragColor = vec4(c, 1.0 - smoothstep(uLejos.x * 0.8, uLejos.y * 0.8, vLejos));
+    gl_FragColor = vec4(c * uSuelo, 1.0 - smoothstep(uLejos.x * 0.8, uLejos.y * 0.8, vLejos));
   }`,
 })
+
+// Bridges, ramps and cars sit right on the ground, so they take the depth of a point a little higher,
+// as the park ground does (see matJardin)
+const alzar = m => shader => {
+  conBruma(shader)
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uPaseo;')
+    .replace('#include <fog_vertex>', `#include <fog_vertex>
+  mat4 mA = projectionMatrix * modelViewMatrix;
+  #ifdef USE_INSTANCING
+  vec4 pA = instanceMatrix * vec4(transformed, 1.0);
+  #else
+  vec4 pA = vec4(transformed, 1.0);
+  #endif
+  vec4 arriba = mA * vec4(pA.x, pA.y + ${m.toFixed(2)}, pA.z, 1.0);
+  if (uPaseo > 0.5) {
+    vec3 f2 = vec3(mA[0][2], mA[1][2], mA[2][2]), f3 = vec3(mA[0][3], mA[1][3], mA[2][3]);
+    gl_Position.z += (mA[3][2] - dot(f2, f3) / dot(f3, f3) * mA[3][3]) * ${(m * 0.02).toFixed(3)};
+  } else gl_Position.z = arriba.z / arriba.w * gl_Position.w;`)
+}
+const matPuente = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), matPintura = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+// the decks take the same light as the streets drawn on the ground, so both look like one road at any hour
+const calzada = m => shader => {
+  alzar(m)(shader)
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vArriba;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvArriba = normal.y;')
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vArriba;\nuniform vec3 uSuelo;\nuniform float uSombra;')
+    .replace('outgoingLight = mix(', `float sol = directLight.color.r / max(directionalLight.color.r, 0.0001);
+  outgoingLight = mix(outgoingLight, diffuseColor.rgb * 1.35 * pow(uSuelo * (1.0 - uSombra * (1.0 - sol)), vec3(2.2)), smoothstep(0.6, 0.9, vArriba));
+  outgoingLight = mix(`)
+}
+matPuente.onBeforeCompile = calzada(1.2)
+matPintura.onBeforeCompile = calzada(1.3)
+matPintura.customProgramCacheKey = () => 'pintura'
 
 // ---------- buildings ----------
 const obrero = new Worker(new URL('./ciudad-worker.js', import.meta.url), { type: 'module' })
 obrero.postMessage({ inicio: {
   pmtiles: new URL('./morelos.pmtiles', import.meta.url).href,
+  vias: new URL('./vias.pmtiles', import.meta.url).href,
+  puentes: new URL('./puentes.json', import.meta.url).href,
   jardines: new URL('./jardines.json', import.meta.url).href,
   limpia: indice.flatMap(m => m.limpia),
   colores: Object.fromEntries(Object.entries(TIPOS).map(([k, v]) => [k, v[1]])),
@@ -260,8 +323,20 @@ obrero.onmessage = ({ data }) => {
     jardin.renderOrder = -20
     escena.add(jardin)
   }
+  const puente = new THREE.Group()
+  for (const [q, mat] of [[data.puente.obra, matPuente], [data.puente.pintura, matPintura]]) if (q) {
+    const g = new THREE.BufferGeometry()
+    for (const [n, v] of [['position', q.pos], ['normal', q.nor], ['color', q.col]]) g.setAttribute(n, new THREE.BufferAttribute(v, 3))
+    g.setIndex(new THREE.BufferAttribute(q.idx, 1))
+    g.computeBoundingSphere()
+    const malla = new THREE.Mesh(g, mat)
+    malla.receiveShadow = true
+    malla.castShadow = mat === matPuente
+    puente.add(malla)
+  }
+  escena.add(puente)
   const centro = new maplibregl.MercatorCoordinate((data.x + 0.5) / N, (data.y + 0.5) / N)
-  teselas.set(data.clave, { grupo, jardin, plantas: data.plantas, centro, lado: data.lado, arboles: data.arboles, matas: data.matas, rutas: data.rutas, alturas: data.alturas, x: data.x, y: data.y })
+  teselas.set(data.clave, { clave: data.clave, puente, cubiertas: data.puente.cubiertas, grupo, jardin, plantas: data.plantas, centro, lado: data.lado, arboles: data.arboles, matas: data.matas, rutas: data.rutas, alturas: data.alturas, x: data.x, y: data.y })
   colocar(teselas.get(data.clave))
   escena.add(grupo)
   elegir()
@@ -273,6 +348,7 @@ function colocar(t) {
   t.grupo.scale.set(s, 1, s)
   t.escala = s
   t.grupo.updateMatrixWorld(true)
+  t.puente.position.copy(t.grupo.position); t.puente.scale.copy(t.grupo.scale); t.puente.updateMatrixWorld(true)
   if (t.jardin) { t.jardin.position.copy(t.grupo.position); t.jardin.scale.copy(t.grupo.scale); t.jardin.updateMatrixWorld(true) }
 }
 
@@ -286,33 +362,65 @@ function suelo(x, z) {
   return (h[k] * (1 - s) + h[k + 1] * s) * (1 - r) + (h[k + 129] * (1 - s) + h[k + 130] * s) * r
 }
 
+// raised streets over or under a point: [height, thickness], thickness 0 for a ramp built on the ground
+function cubiertas(x, z) {
+  const sal = []
+  for (const t of teselas.values()) {
+    const a = (x - t.grupo.position.x) / t.escala, b = (z - t.grupo.position.z) / t.escala, c = t.cubiertas
+    if (Math.abs(a) > t.lado / 2 + 15 || Math.abs(b) > t.lado / 2 + 15) continue
+    for (let i = 0; i < c.length; i += 8) {
+      const dx = c[i + 2] - c[i], dz = c[i + 3] - c[i + 1], W = c[i + 6], px = a - c[i], pz = b - c[i + 1]
+      if (Math.abs(px) > 20 || Math.abs(pz) > 20) continue
+      const k = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz || 1)))
+      if (Math.hypot(px - dx * k, pz - dz * k) <= W) sal.push([c[i + 4] + (c[i + 5] - c[i + 4]) * k, c[i + 7]])
+    }
+  }
+  return sal
+}
+
 // ---------- landmarks ----------
 const monumentos = indice.map(info => ({ info, nivel: -1, pidiendo: false }))
+// the detailed level comes compressed; its decoder is only fetched when the first one is needed
+let decodificador
+const descomprimir = () => decodificador ??= import('https://cdn.jsdelivr.net/npm/meshoptimizer@1.3.0/meshopt_decoder.mjs').then(async m => { await m.MeshoptDecoder.ready; return m.MeshoptDecoder })
 async function modelo(url) {
   const buf = await fetch(url).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer() })
-  const vista = new DataView(buf), largo = vista.getUint32(12, true), bin = 28 + largo
+  const largo = new DataView(buf).getUint32(12, true), bin = 28 + largo
   const j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, largo))), partes = j.meshes[0].primitives
-  const acc = i => { const a = j.accessors[i]; return { n: a.count, tipo: a.componentType, off: bin + j.bufferViews[a.bufferView].byteOffset } }
+  const dec = j.extensionsUsed?.includes('EXT_meshopt_compression') && await descomprimir()
+  const vistas = j.bufferViews.map(v => {
+    const q = v.extensions?.EXT_meshopt_compression
+    if (!q) return { b: buf, o: bin + (v.byteOffset ?? 0), paso: v.byteStride }
+    const sal = new Uint8Array(q.count * q.byteStride)
+    dec.decodeGltfBuffer(sal, q.count, q.byteStride, new Uint8Array(buf, bin + (q.byteOffset ?? 0), q.byteLength), q.mode, q.filter)
+    return { b: sal.buffer, o: 0, paso: q.mode === 'ATTRIBUTES' ? q.byteStride : 0 }
+  })
+  const TIPO = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }
+  const acc = i => { const a = j.accessors[i], v = vistas[a.bufferView], T = TIPO[a.componentType]; return { n: a.count, o: (a.byteOffset ?? 0) / T.BYTES_PER_ELEMENT, k: v.paso ? v.paso / T.BYTES_PER_ELEMENT : 0, d: new T(v.b, v.o, Math.floor((v.paso ? v.paso * a.count : a.count * T.BYTES_PER_ELEMENT * (a.type === 'VEC3' ? 3 : 1)) / T.BYTES_PER_ELEMENT)) } }
+  const { scale: e = [1, 1, 1], translation: t0 = [0, 0, 0] } = j.nodes[0]
   let nv = 0, ni = 0
-  for (const p of partes) { nv += acc(p.attributes.POSITION).n; ni += acc(p.indices).n }
-  const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), col = new Float32Array(nv * 3), pat = new Uint8Array(nv), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni)
+  for (const p of partes) { nv += j.accessors[p.attributes.POSITION].count; ni += j.accessors[p.indices].count }
+  const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), dat = new Uint8Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni)
   let v = 0, i = 0
   for (const p of partes) {
-    const a = acc(p.attributes.POSITION), b = acc(p.attributes.NORMAL), c = acc(p.indices), mat = j.materials[p.material]
-    pos.set(new Float32Array(buf, a.off, a.n * 3), v * 3)
-    nor.set(new Int8Array(buf, b.off, a.n * 4), v * 4)
-    const t = c.tipo === 5125 ? new Uint32Array(buf, c.off, c.n) : new Uint16Array(buf, c.off, c.n)
-    for (let k = 0; k < c.n; k++) idx[i + k] = t[k] + v
-    const f = mat.pbrMetallicRoughness.baseColorFactor
-    for (let k = 0; k < a.n; k++) col.set([f[0], f[1], f[2]], (v + k) * 3)
-    pat.fill(PATRON[mat.name] ?? 0, v, v + a.n)
+    const A = p.attributes, a = acc(A.POSITION), b = acc(A.NORMAL), c = acc(p.indices), s = A._AO === undefined ? null : acc(A._AO), mat = j.materials[p.material]
+    if (!indicePaleta.has(mat.name)) {
+      indicePaleta.set(mat.name, indicePaleta.size)
+      paleta[indicePaleta.get(mat.name)].set(...mat.pbrMetallicRoughness.baseColorFactor.slice(0, 3), PATRON[mat.name] ?? 0)
+    }
+    const m = indicePaleta.get(mat.name), ka = a.k || 3, kb = b.k || 4
+    for (let k = 0; k < a.n; k++) {
+      for (let q = 0; q < 3; q++) { pos[(v + k) * 3 + q] = a.d[a.o + k * ka + q] * e[q] + t0[q]; nor[(v + k) * 4 + q] = b.d[b.o + k * kb + q] }
+      dat[(v + k) * 4] = m
+      dat[(v + k) * 4 + 1] = s ? s.d[s.o + k * (s.k || 1)] : 235
+    }
+    for (let k = 0; k < c.n; k++) idx[i + k] = c.d[c.o + k] + v
     v += a.n; i += c.n
   }
   const g = new THREE.BufferGeometry(), entre = new THREE.InterleavedBuffer(nor, 4)
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   g.setAttribute('normal', new THREE.InterleavedBufferAttribute(entre, 3, 0, true))
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3))
-  g.setAttribute('aPatron', new THREE.BufferAttribute(pat, 1))
+  g.setAttribute('aDato', new THREE.BufferAttribute(dat, 4))
   g.setIndex(new THREE.BufferAttribute(idx, 1))
   g.computeBoundingSphere()
   return g
@@ -330,27 +438,43 @@ function asentar(m) {
   m.puesto = true
   return true
 }
+// 0: light model, 1: detailed one. Both stay in memory, so going back and forth does not download again
 async function cargarMonumento(m, nivel) {
-  if (m.pidiendo || m.nivel >= nivel) return
+  if (m.pidiendo || m.nivel === nivel) return
   m.pidiendo = true
   try {
-    const g = await modelo(`./monumentos/${m.info.id}/lod${nivel}.glb`)
+    m.niveles ??= []
+    const g = m.niveles[nivel] ??= await modelo(`./monumentos/${m.info.id}/lod${nivel}.glb`)
     if (!m.malla) {
       m.malla = new THREE.Mesh(g, matMonumento)
       m.malla.castShadow = m.malla.receiveShadow = true
       m.malla.visible = false
       m.malla.userData.monumento = m.info
       escena.add(m.malla)
-    } else { m.malla.geometry.dispose(); m.malla.geometry = g }
+    } else {
+      m.malla.geometry = g
+      // small devices keep only the light one of what is left behind
+      if (ligero && nivel === 0 && m.niveles[1]) { m.niveles[1].dispose(); m.niveles[1] = undefined }
+    }
     m.nivel = nivel
     asentar(m)
     sombraSucia = true
     map.triggerRepaint()
   } catch (error) {
     console.warn('landmark', m.info.id, error)
-    m.nivel = Math.max(m.nivel, nivel)
+    m.nivel = nivel
   }
   m.pidiendo = false
+}
+// pixels per metre a landmark is seen at; the detailed model is worth it from about 2 on
+const lugar = new THREE.Vector4()
+function nivelDe(m, d) {
+  if (!m.puesto || map.getZoom() < 16) return 0
+  const { x, y, z } = m.malla.position
+  lugar.set(x, y + m.info.alto / 2, z, 1).applyMatrix4(camara.projectionMatrix)
+  if (comun.uPaseo.value > 0.5 && d < 60 + m.info.radio) return 1
+  const px = comun.uFoco.value / Math.max(4, Math.abs(lugar.w) / metro - m.info.radio)
+  return px > (ligero ? 3.2 : 2.3) * (m.nivel === 1 ? 0.75 : 1) ? 1 : 0
 }
 
 // ---------- trees ----------
@@ -454,48 +578,118 @@ function sembrar(cx, cz) {
 // ---------- traffic ----------
 const autoGeo = (cajas => {
   const g = new THREE.BufferGeometry(), pos = [], nor = [], tono = []
-  for (const [w, h, d, x, y, k] of cajas) {
-    const c = new THREE.BoxGeometry(w, h, d).translate(x, y, 0).toNonIndexed()
+  for (const [w, h, d, x, y, k, otro] of cajas) {
+    const c = new THREE.BoxGeometry(w, h, d).translate(x, y, k < 2 ? 0 : otro ? -0.6 : 0.6).toNonIndexed()
     pos.push(...c.attributes.position.array); nor.push(...c.attributes.normal.array)
     for (let i = 0; i < c.attributes.position.count; i++) tono.push(k, k, k)
   }
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
   g.setAttribute('color', new THREE.Float32BufferAttribute(tono, 3))
+  // tones over 1 mark the lamps: 2 front, 3 back
   return g
-})([[4.1, 0.7, 1.75, 0, 0.75, 1], [2.2, 0.6, 1.55, -0.2, 1.4, 0.12], [0.62, 0.6, 1.8, 1.25, 0.32, 0.05], [0.62, 0.6, 1.8, -1.25, 0.32, 0.05]])
-const autosMalla = new THREE.InstancedMesh(autoGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), MAX_AUTOS)
-autosMalla.material.onBeforeCompile = conBruma
-autosMalla.frustumCulled = false
-autosMalla.count = 0
-escena.add(autosMalla)
-const PINTURA = ['#b8303a', '#f2f2f0', '#f2f2f0', '#2f4f7f', '#3a3d40', '#d9dcdf', '#8a8f94'].map(c => new THREE.Color(c)), aux = new THREE.Object3D()
-let autos = []
-function trafico(cx, cz) {
-  const cerca = []
-  for (const t of teselas.values()) for (const r of t.rutas) {
-    const x = r.pts[0][0] * t.escala + t.grupo.position.x, z = r.pts[0][2] * t.escala + t.grupo.position.z, d = Math.hypot(x - cx, z - cz)
-    if (d < 650) cerca.push([d - (r.via ? 250 : 0), r, t])
-  }
-  cerca.sort((a, b) => a[0] - b[0])
-  autos = cerca.slice(0, MAX_AUTOS).map(([, r, t], i) => ({ r, t, en: (i * 0.618 % 1) * r.total, v: (r.via ? 9 : 5) * (0.8 + (i * 0.37 % 1) * 0.4), sentido: i % 2 ? 1 : -1 }))
-  autos.forEach((_, i) => autosMalla.setColorAt(i, PINTURA[i * 5 % PINTURA.length]))
-  if (autosMalla.instanceColor) autosMalla.instanceColor.needsUpdate = true
-  autosMalla.count = autos.length
+})([[4.1, 0.7, 1.75, 0, 0.75, 1], [2.2, 0.6, 1.55, -0.2, 1.4, 0.12], [0.62, 0.6, 1.8, 1.25, 0.32, 0.05], [0.62, 0.6, 1.8, -1.25, 0.32, 0.05], [0.06, 0.16, 0.34, 2.06, 0.82, 2], [0.06, 0.16, 0.34, 2.06, 0.82, 2, 1], [0.06, 0.16, 0.3, -2.06, 0.86, 3], [0.06, 0.16, 0.3, -2.06, 0.86, 3, 1]])
+const matAuto = new THREE.MeshLambertMaterial({ vertexColors: true })
+matAuto.onBeforeCompile = shader => {
+  alzar(1.6)(shader)
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFaro;').replace('#include <color_vertex>', '#include <color_vertex>\nvFaro = color.r;\nif (color.r > 2.5) vColor = vec3(0.35, 0.02, 0.02); else if (color.r > 1.5) vColor = vec3(0.8);')
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFaro;')
+    .replace('#include <color_fragment>', '#include <color_fragment>\nif (vFaro > 2.5) luzPropia = vec3(1.0, 0.05, 0.03) * uLuces; else if (vFaro > 1.5) luzPropia = vec3(1.0, 0.93, 0.78) * 1.4 * uLuces;')
 }
-function circular(dt) {
-  autos.forEach((a, n) => {
-    const { pts, total } = a.r
-    a.en = (a.en + a.v * dt * a.sentido + total) % total
-    let d = a.en, i = 1, L = 0
-    for (; i < pts.length; i++) { L = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]); if (d <= L || i === pts.length - 1) break; d -= L }
-    const p = pts[i - 1], q = pts[i], k = Math.min(1, L ? d / L : 0), dx = (q[0] - p[0]) / (L || 1) * a.sentido, dz = (q[2] - p[2]) / (L || 1) * a.sentido
-    aux.position.set((p[0] + (q[0] - p[0]) * k - dz * 1.7) * a.t.escala + a.t.grupo.position.x, p[1] + (q[1] - p[1]) * k + 0.05, (p[2] + (q[2] - p[2]) * k + dx * 1.7) * a.t.escala + a.t.grupo.position.z)
-    aux.rotation.set(0, Math.atan2(-dz, dx), 0)
-    aux.updateMatrix()
-    autosMalla.setMatrixAt(n, aux.matrix)
-  })
-  autosMalla.instanceMatrix.needsUpdate = true
+// true when a car at that point would be noticed: inside the view and longer than a few pixels
+const vista = new THREE.Vector4()
+// the map measures depth in screen pixels: this many make a metre (set on each frame)
+let metro = 1
+const mirar = (x, y, z) => {
+  vista.set(x, y, z, 1).applyMatrix4(camara.projectionMatrix)
+  return vista.w > 0 && Math.abs(vista.x) < vista.w * 1.08 && Math.abs(vista.y) < vista.w * 1.08 && 4.1 * metro * comun.uFoco.value / vista.w > 4 && vista.w / comun.uFoco.value < comun.uLejos.value.y
+}
+// Light on the ground: in front of the cars and under the street lamps. Added over what is already drawn.
+const matHaz = new THREE.ShaderMaterial({
+  uniforms: comun, transparent: false, depthWrite: false, side: THREE.DoubleSide,
+  blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  vertexShader: `
+  uniform float uFoco; uniform float uPaseo;
+  varying vec2 vUv; varying float vLejos; flat varying float vAuto;
+  void main() {
+    vUv = uv; vAuto = position.x > 1.9 ? 1.0 : 0.0;
+    vec4 p = instanceMatrix * vec4(position, 1.0);
+    mat4 m = projectionMatrix * modelViewMatrix;
+    gl_Position = m * p;
+    vLejos = gl_Position.w / uFoco;
+    vec4 arriba = m * vec4(p.x, p.y + 1.4, p.z, 1.0);
+    if (uPaseo > 0.5) {
+      vec3 f2 = vec3(m[0][2], m[1][2], m[2][2]), f3 = vec3(m[0][3], m[1][3], m[2][3]);
+      gl_Position.z += (m[3][2] - dot(f2, f3) / dot(f3, f3) * m[3][3]) * 0.028;
+    } else gl_Position.z = arriba.z / arriba.w * gl_Position.w;
+  }`,
+  fragmentShader: `
+  uniform float uLuces; uniform vec2 uLejos;
+  varying vec2 vUv; varying float vLejos; flat varying float vAuto;
+  void main() {
+    vec2 q = vUv * 2.0 - 1.0;
+    float a = vAuto > 0.5 ? (1.0 - vUv.x) * smoothstep(0.0, 0.12, vUv.x) * smoothstep(0.3 + vUv.x * 0.7, 0.0, abs(q.y)) * 0.6 : pow(max(0.0, 1.0 - dot(q, q)), 1.6) * 0.62;
+    gl_FragColor = vec4(vAuto > 0.5 ? vec3(1.0, 0.9, 0.7) : vec3(1.0, 0.7, 0.36), a * uLuces * (1.0 - smoothstep(uLejos.x, uLejos.y, vLejos)));
+  }`,
+})
+const haces = new THREE.InstancedMesh(new THREE.PlaneGeometry(11, 5.6).rotateX(-Math.PI / 2).translate(7.6, 0.12, 0), matHaz, 1)
+haces.frustumCulled = false
+haces.renderOrder = 6 // after the bridge decks they fall on
+escena.add(haces)
+const altura = rasante({ suelo, cubiertas })
+const trafico = crearTrafico({ THREE, teselas, altura, suelo, mirar, max: MAX_AUTOS, escena, material: matAuto, geometria: autoGeo })
+haces.instanceMatrix = trafico.malla.instanceMatrix
+
+// ---------- street lamps ----------
+// OpenStreetMap does not have them here, so they are set dressing: one every 34 m, on alternate sides of the street
+const MAX_FAROLES = ligero ? 200 : 700
+const farolGeo = (piezas => {
+  const g = new THREE.BufferGeometry(), pos = [], nor = [], tono = []
+  for (const [p, k] of piezas) { const c = p.index ? p.toNonIndexed() : p; pos.push(...c.attributes.position.array); nor.push(...c.attributes.normal.array); for (let i = 0; i < c.attributes.position.count; i++) tono.push(k, k, k) }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(tono, 3))
+  return g
+})([[new THREE.CylinderGeometry(0.055, 0.1, 6.4, 6, 1, true).translate(0, 3.2, 0), 0.16], [new THREE.CylinderGeometry(0.035, 0.045, 1.5, 5, 1, true).rotateX(Math.PI / 2 - 0.12).translate(0, 6.42, 0.7), 0.16], [new THREE.BoxGeometry(0.26, 0.1, 0.55).translate(0, 6.5, 1.5), 0.2], [new THREE.BoxGeometry(0.2, 0.05, 0.42).translate(0, 6.43, 1.5), 2]])
+const matFarol = new THREE.MeshLambertMaterial({ vertexColors: true })
+matFarol.onBeforeCompile = matAuto.onBeforeCompile
+matFarol.customProgramCacheKey = () => 'farol'
+const faroles = new THREE.InstancedMesh(farolGeo, matFarol, MAX_FAROLES), charcos = new THREE.InstancedMesh(new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2).scale(0.1, 1, 0.1), matHaz, MAX_FAROLES)
+for (const m of [faroles, charcos]) { m.frustumCulled = false; m.count = 0; escena.add(m) }
+charcos.renderOrder = 5
+function alumbrar(cx, cz) {
+  const sitios = [], ocupado = new Set()
+  for (const t of teselas.values()) {
+    const { pts, ini, dato } = t.rutas
+    for (let i = 0; i < ini.length - 1; i++) {
+      if (dato[i * 4 + 3] < 1) continue
+      const lado = dato[i * 4] / 2 + 0.7
+      let resto = 14, par = i % 2 ? 1 : -1
+      for (let k = ini[i]; k < ini[i + 1] - 1; k++) {
+        const x0 = pts[k * 3] * t.escala + t.grupo.position.x, z0 = pts[k * 3 + 2] * t.escala + t.grupo.position.z, dx = pts[k * 3 + 3] * t.escala + t.grupo.position.x - x0, dz = pts[k * 3 + 5] * t.escala + t.grupo.position.z - z0, L = Math.hypot(dx, dz)
+        if (Math.hypot(x0 - cx, z0 - cz) > 900 + L) { resto = 14; continue }
+        for (; resto < L; resto += 34) {
+          const f = resto / L, x = x0 + dx * f - dz / L * lado * par, z = z0 + dz * f + dx / L * lado * par, d = Math.hypot(x - cx, z - cz)
+          par = -par
+          // one lamp per corner, even where several streets end
+          const c = Math.round(x / 13) + ',' + Math.round(z / 13)
+          if (d > 850 || ocupado.has(c)) continue
+          ocupado.add(c)
+          const y = altura(t, k, [x0, pts[k * 3 + 1], z0], [x0 + dx, pts[k * 3 + 4], z0 + dz], x, z, pts[k * 3 + 1] + (pts[k * 3 + 4] - pts[k * 3 + 1]) * f)
+          sitios.push([d, x, y, z, Math.atan2(dz * par, -dx * par) + Math.PI / 2])
+        }
+        resto -= L
+      }
+    }
+  }
+  sitios.sort((a, b) => a[0] - b[0])
+  const o = new THREE.Object3D(), n = Math.min(sitios.length, MAX_FAROLES)
+  for (let i = 0; i < n; i++) {
+    const [, x, y, z, giro] = sitios[i]
+    o.position.set(x, y - 0.15, z); o.rotation.set(0, giro, 0); o.scale.setScalar(1); o.updateMatrix()
+    faroles.setMatrixAt(i, o.matrix)
+    o.translateZ(1.5); o.position.y = y + 0.1; o.scale.set(10, 1, 10); o.updateMatrix()
+    charcos.setMatrixAt(i, o.matrix)
+  }
+  for (const m of [faroles, charcos]) { m.count = n; m.instanceMatrix.needsUpdate = true }
 }
 
 // ---------- shadows on the map ground ----------
@@ -537,6 +731,7 @@ function elegir() {
   const c = map.getCenter(), m = merc(c)
   if (Math.hypot(...aEscena(m)) > 9000) {
     anclar(c)
+    trafico.vaciar()
     for (const t of teselas.values()) colocar(t)
     for (const q of monumentos) if (q.malla) asentar(q)
     sembrado = {}
@@ -561,7 +756,8 @@ function elegir() {
   for (const [k, t] of teselas) {
     if (teselas.size <= MAX_TESELAS + 5) break
     if (quiero.includes(k)) continue
-    escena.remove(t.grupo)
+    escena.remove(t.grupo, t.puente)
+    t.puente.children.forEach(q => q.geometry.dispose())
     if (t.jardin) { escena.remove(t.jardin); t.jardin.geometry.dispose() }
     t.grupo.children.forEach(q => q.geometry.dispose())
     teselas.delete(k)
@@ -569,7 +765,7 @@ function elegir() {
   const [cx, cz] = aEscena(m)
   for (const q of monumentos) {
     const [x, z] = aEscena(merc(q.info.centro)), d = Math.hypot(x - cx, z - cz)
-    if (d < 4000) cargarMonumento(q, d < 420 + q.info.radio && zoom >= 16 ? 1 : 0)
+    if (d < 4000) cargarMonumento(q, nivelDe(q, d))
     if (q.malla && !q.puesto) asentar(q)
   }
   // replant only after moving a block or when tiles changed: rotating and zooming in place are free
@@ -577,7 +773,7 @@ function elegir() {
   if (firma === sembrado.firma && Math.hypot(sembrado.x - cx, sembrado.z - cz) < 90) return
   sembrado = { firma, x: cx, z: cz }
   sembrar(cx, cz)
-  trafico(cx, cz)
+  alumbrar(cx, cz)
   sombraSucia = true
   map.triggerRepaint()
 }
@@ -586,15 +782,70 @@ let sembrado = {}
 // ---------- map layer ----------
 const mueve = document.querySelector('#movimiento'), giro = new THREE.Matrix4().makeRotationX(Math.PI / 2), base = new THREE.Matrix4()
 const visible = id => map.getLayoutProperty(id, 'visibility') !== 'none'
-let pintor, antes = 0, reloj = 0, antesEdificios = true, antesVerde = true
+let pintor, censo = 0, antes = 0, reloj = 0, antesEdificios = true, antesVerde = true
+// Time of day on the flat map: the ground is tinted and, where nothing is drawn, the sky gets stars and the sun or the moon.
+// Two full screen triangles at the far end of the depth range: one passes only over the ground, the other only over the sky.
+const lienzo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 1, 3, -1, 1, -1, 3, 1], 3))
+const plena = (fragmentShader, extra) => { const m = new THREE.Mesh(lienzo, new THREE.ShaderMaterial({ depthWrite: false, transparent: false, vertexShader: 'varying vec2 vQ; void main() { vQ = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); }', fragmentShader, ...extra })); m.frustumCulled = false; return m }
+const uCielo = { uInv: { value: new THREE.Matrix4() }, uAstro: { value: new THREE.Vector3() }, uLuna: { value: 0 }, uEstrellas: { value: 0 }, uColor: { value: new THREE.Color() } }
+const tinte = plena('uniform vec3 uSuelo; void main() { gl_FragColor = vec4(uSuelo, 1.0); }', { uniforms: comun, depthFunc: THREE.GreaterDepth, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor })
+const boveda = plena(`
+  uniform mat4 uInv; uniform vec3 uAstro; uniform float uLuna; uniform float uEstrellas; uniform vec3 uColor;
+  varying vec2 vQ;
+  float azar(vec3 p) { p = fract(p * vec3(123.34, 345.45, 271.97)); p += dot(p, p.yzx + 34.345); return fract((p.x + p.y) * p.z); }
+  void main() {
+    vec4 a = uInv * vec4(vQ, -1.0, 1.0), b = uInv * vec4(vQ, 0.9, 1.0);
+    vec3 d = normalize(b.xyz / b.w - a.xyz / a.w), p = d * 90.0, i = floor(p);
+    float r = azar(i), px = length(fwidth(p)), lejos = length(fract(p) - 0.5);
+    float estrella = step(0.985, r) * smoothstep(0.1 + px, 0.0, lejos) * (0.35 + 0.65 * fract(r * 977.0)) * smoothstep(0.0, 0.25, d.y);
+    float c = dot(d, uAstro), disco = smoothstep(cos(0.021), cos(0.018), c), halo = pow(max(c, 0.0), 350.0) * 0.35 + pow(max(c, 0.0), 24.0) * 0.16 * (1.0 - uLuna);
+    gl_FragColor = vec4(vec3(0.85, 0.9, 1.0) * estrella * uEstrellas + uColor * (disco + halo), 1.0);
+  }`, { uniforms: uCielo, depthFunc: THREE.LessEqualDepth, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor })
+const firmamento = new THREE.Scene(), camaraPlana = new THREE.Camera()
+firmamento.add(tinte, boveda)
+const capaCielo = {
+  id: 'hora-del-dia', type: 'custom', renderingMode: '3d',
+  onAdd: preparar,
+  render(gl, args) {
+    base.makeTranslation(ancla.x, ancla.y, 0).scale(new THREE.Vector3(unidad, -unidad, unidad)).multiply(giro)
+    uCielo.uInv.value.fromArray(args.defaultProjectionData.mainMatrix).multiply(base).invert()
+    const c = map.getCanvas()
+    pintor.resetState()
+    gl.depthRange(0, 1)
+    pintor.setViewport(0, 0, c.width, c.height)
+    pintor.render(firmamento, camaraPlana)
+    pintor.resetState()
+  },
+}
+function preparar(m, gl) {
+  if (pintor) return
+  pintor = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl })
+  pintor.autoClear = false
+  pintor.shadowMap.enabled = true
+  pintor.shadowMap.type = ligero ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap
+}
+const lin = ([r, g, b]) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace)
+const antesSol = new THREE.Vector3()
+function iluminar(a) {
+  sol.color.copy(lin(a.luz)); sol.intensity = a.sol
+  cielo.color.copy(lin(a.arriba)); cielo.groundColor.copy(lin(a.abajo)); cielo.intensity = a.cielo
+  comun.uBruma.value.copy(lin(a.bruma))
+  comun.uSuelo.value.set(...a.suelo)
+  comun.uLuces.value = a.luces
+  piso.material.opacity = comun.uSombra.value = a.sombra
+  DIR_SOL.set(...a.direccion)
+  if (antesSol.distanceTo(DIR_SOL) > 0.012) { antesSol.copy(DIR_SOL); sombraSucia = true }
+  uCielo.uAstro.value.copy(DIR_SOL); uCielo.uLuna.value = a.astro; uCielo.uEstrellas.value = a.estrellas
+  uCielo.uColor.value.setRGB(...(a.astro ? [0.75, 0.78, 0.85] : [1, 0.9, 0.7]))
+  const de = a.luces > 0.01
+  haces.visible = charcos.visible = de
+  map.setSky(cieloDe(a))
+  map.triggerRepaint()
+}
+
 const capa = {
   id: 'volumen-ciudad', type: 'custom', renderingMode: '3d',
-  onAdd(m, gl) {
-    pintor = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl })
-    pintor.autoClear = false
-    pintor.shadowMap.enabled = true
-    pintor.shadowMap.type = ligero ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap
-  },
+  onAdd: preparar,
   render(gl, args) {
     if (map.getZoom() < ZOOM_CIUDAD) return
     // the panel switches the plain map layers; the city follows them
@@ -605,17 +856,27 @@ const capa = {
     for (const a of arboles) a.visible = verde
     arboles[2].visible = verde && map.getZoom() >= 16.3 // hedges are too small to see before
     for (const t of teselas.values()) if (t.jardin) t.jardin.visible = verde
-    const ahora = performance.now(), activo = mueve.checked && map.getZoom() >= 16 && autos.length
-    autosMalla.visible = map.getZoom() >= 16
-    if (autosMalla.visible) circular(activo ? Math.min((ahora - antes) / 1000, 0.1) : 0)
+    const ahora = performance.now(), activo = mueve.checked && map.getZoom() >= 16 && teselas.size
+    trafico.malla.visible = map.getZoom() >= 16
+    haces.visible = trafico.malla.visible && comun.uLuces.value > 0.01
+    haces.count = trafico.malla.count
+    faroles.visible = edificios && map.getZoom() >= 16
+    charcos.visible = map.getZoom() >= 15 && comun.uLuces.value > 0.01
     for (const f of cadaCuadro) f(ahora)
+    const paso = Math.min((ahora - antes) / 1000, 0.1)
     antes = ahora
     const c = map.getCanvas(), [cx, cz] = aEscena(merc(map.getCenter()))
     sombrear(cx, cz)
     base.makeTranslation(ancla.x, ancla.y, 0).scale(new THREE.Vector3(unidad, -unidad, unidad)).multiply(giro)
     camara.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix).multiply(base)
     camara.projectionMatrixInverse.copy(camara.projectionMatrix).invert()
+    metro = unidad * 512 * 2 ** map.getZoom()
     comun.uFoco.value = 0.5 / Math.tan(map.getVerticalFieldOfView() * Math.PI / 360) * map.getContainer().clientHeight
+    // after the camera is known: cars are added and removed where it does not look
+    if (trafico.malla.visible) {
+      if (ahora - censo > 500) { censo = ahora; trafico.poblar(cx, cz) }
+      trafico.circular(activo ? paso : 0)
+    }
     pintor.resetState()
     pintor.setViewport(0, 0, c.width, c.height)
     pintor.render(escena, camara)
@@ -661,11 +922,29 @@ export function tocar({ x, y }) {
 }
 // for the free mode (libre.js): people in the scene, something to do on each frame, and what can be touched
 export const cadaCuadro = new Set(), tocables = new Set()
-export { THREE, indice, teselas, monumentos, escena, conBruma, aEscena, suelo, comun, unidadDe }
+// top of a landmark on the screen, for its floating label
+const punta = new THREE.Vector4()
+export function enPantalla(q) {
+  const { info } = q, c = map.getContainer()
+  if (map.getZoom() < ZOOM_CIUDAD || !q.puesto) {
+    const p = map.project(info.centro), m = map.getCenter()
+    return { x: p.x, y: p.y - 6, lejos: m.distanceTo(new maplibregl.LngLat(...info.centro)), bruma: false }
+  }
+  const { x, y, z } = q.malla.position
+  punta.set(x, y + info.alto + 1.5, z, 1).applyMatrix4(camara.projectionMatrix)
+  if (punta.w <= 0) return null
+  return { x: (punta.x / punta.w + 1) / 2 * c.clientWidth, y: (1 - punta.y / punta.w) / 2 * c.clientHeight, lejos: punta.w / metro, bruma: punta.w / comun.uFoco.value > comun.uLejos.value.y * 0.8 }
+}
+export const peaton = trafico.peaton
+export { trafico, mirar, cubiertas, THREE, indice, teselas, monumentos, escena, conBruma, aEscena, suelo, comun, unidadDe }
 
 let espera = 0
 const montar = () => {
+  // bridges and ramps are drawn here, so the flat streets leave them out up close
+  for (const id of ['banquetas', 'guarnicion', 'calles-servicio', 'calles-menores', 'calles-mayores']) map.setFilter(id, ['all', map.getFilter(id), ['any', ['!', ['has', 'e']], ['<', ['zoom'], ZOOM_CIUDAD]]])
+  map.addLayer(capaCielo, 'lugar-punto')
   map.addLayer(capa, 'lugar-punto')
+  alCambiar(iluminar)
   map.on('move', () => { if (!espera) espera = setTimeout(() => { espera = 0; elegir() }, 300) })
   map.on('moveend', elegir)
   map.on('moveend', ajustar)

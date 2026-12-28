@@ -5,8 +5,12 @@ import earcut from 'earcut'
 const area2 = p => p.reduce((s, [x, z], i) => { const [a, b] = p[(i + 1) % p.length]; return s + x * b - a * z }, 0)
 
 export class Modelo {
-  constructor(fino) {
+  constructor(fino, base = false) {
     this.fino = fino // true: lod1, false: lod0
+    // base: masses only. Columns, openings, statues, cornices... are listed in `partes` and Blender
+    // builds them in detail (see detallar.py)
+    this.base = base
+    this.partes = []
     this.tris = new Map()
     this.pila = [p => p]
   }
@@ -17,6 +21,21 @@ export class Modelo {
     this.pila.push(([a, b, d]) => antes([x + a * c - d * s, y + b, z + a * s + d * c]))
     fn()
     this.pila.pop()
+  }
+
+  // list a part with the place and the directions of its own axes; true when Blender will draw it
+  parte(t, datos) {
+    if (!this.base) return false
+    const f = this.pila.at(-1), o = f([0, 0, 0]), eje = p => f(p).map((v, i) => v - o[i])
+    this.partes.push({ t, o, x: eje([1, 0, 0]), z: eje([0, 0, 1]), ...datos })
+    return true
+  }
+
+  // the same, for something that lies along a wall: x along it, z out of it
+  parteMuro(t, [ax, az], [bx, bz], datos) {
+    if (!this.base) return false
+    this.en(ax, 0, az, Math.atan2(bz - az, bx - ax), () => this.parte(t, datos))
+    return true
   }
 
   tri(panel, a, b, c, normales) {
@@ -36,7 +55,10 @@ export class Modelo {
     this.tris.get(panel).push(p.map((v, i) => [...v, ...ns[i]]))
   }
 
-  quad(panel, a, b, c, d) { this.tri(panel, a, b, c); this.tri(panel, a, c, d) }
+  quad(panel, a, b, c, d) {
+    if (panel === 'teja') this.parte('teja', { p: [a, b, c, d] })
+    this.tri(panel, a, b, c); this.tri(panel, a, c, d)
+  }
 
   // flat polygon at height y, facing up (or down)
   losa(panel, puntos, y, huecos = [], abajo = false) {
@@ -67,6 +89,8 @@ export class Modelo {
 
   // surface of revolution; profile is [[radius, y], ...] from bottom to top
   torno(panel, cx, cz, perfil, lados = 16, { facetado = false, fase = 0 } = {}) {
+    if (panel === 'bronce' && this.campanas !== false && this.parte('campana', { x0: cx, z0: cz, y0: perfil[0][1], y1: perfil.at(-1)[1], r: Math.max(...perfil.map(p => p[0])) })) return
+    if (this.base && !facetado && lados >= 10) lados = Math.max(lados, Math.min(48, Math.round(Math.max(...perfil.map(p => p[0])) * 14 + 12)))
     const paso = Math.PI * 2 / lados
     const normal = perfil.map((_, i) => {
       const a = perfil[Math.max(i - 1, 0)], b = perfil[Math.min(i + 1, perfil.length - 1)]
@@ -87,7 +111,8 @@ export class Modelo {
   }
 
   cupula(panel, cx, cz, y, r, alto, lados = 24, op) {
-    const n = this.fino ? 8 : 5
+    const n = this.base ? 14 : this.fino ? 8 : 5
+    this.parte('cupula', { panel, x0: cx, z0: cz, y, r, alto, facetado: !!op?.facetado })
     this.torno(panel, cx, cz, Array.from({ length: n + 1 }, (_, i) => {
       const a = i / n * Math.PI / 2
       return [i === n ? 0 : r * Math.cos(a), y + alto * Math.sin(a)]
@@ -95,6 +120,7 @@ export class Modelo {
   }
 
   columna(panel, cx, cz, y0, y1, r) {
+    if (this.parte('columna', { panel, x0: cx, z0: cz, y0, y1, r })) return
     const b = Math.min((y1 - y0) * 0.08, r * 1.2), e = r * 1.35
     this.torno(panel, cx, cz, [[e, y0], [e, y0 + b], [r, y0 + b * 1.3], [r * 0.9, y1 - b * 1.3], [e, y1 - b], [e, y1]], this.fino ? 12 : 6)
   }
@@ -127,6 +153,7 @@ export class Modelo {
       })
     }
     ops.forEach((o, k) => {
+      if (this.base) this.parteMuro('vano', [ax, az], [bx, bz], { panel, u: o.u, v: Math.max(o.v, 0.02) + y0, w: o.w, h: o.h, forma: o.t ?? 'r', d: grueso || (o.d ?? 0.35), f: o.f === undefined ? 'vano' : o.f, m: o.m ?? null, g: o.g ?? 0.22, s: o.s ?? 0.09, reja: o.reja ?? null, piso: o.v <= 0.05, contorno: huecos[k], grueso })
       const h = huecos[k], d = grueso || (o.d ?? 0.35)
       h.forEach((a, i) => {
         const b = h[(i + 1) % h.length]
@@ -140,7 +167,7 @@ export class Modelo {
           this.tri(o.f ?? 'vano', ...t.map(([u, v]) => P(u, v, d)))
         }
       }
-      if (o.m) {
+      if (o.m && !this.base) {
         const g = o.g ?? 0.22, s = o.s ?? 0.09
         const ext = forma({ ...o, w: o.w + g * 2, h: o.h + (o.v > 0.05 ? 2 * g : g), v: Math.max(o.v - (o.v > 0.05 ? g : 0), 0.02) + y0 }, this.fino)
         ext.forEach((a, i) => {
@@ -150,7 +177,7 @@ export class Modelo {
           if (this.fino) this.quad(o.m, P(...h[j]), P(...h[i]), P(...h[i], -s), P(...h[j], -s))
         })
       }
-      if (o.reja && this.fino) {
+      if (o.reja && this.fino && !this.base) {
         const n = Math.max(2, Math.round(o.w / 0.45)), t = 0.035, alto = o.t === 'a' ? o.h - o.w * 0.25 : o.h
         const barra = (u0, v0, u1, v1) => {
           const c = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => P(u, v + y0, d * 0.45))
@@ -165,6 +192,8 @@ export class Modelo {
 
   // solid box laid along a wall: u range, height range, and how far it sticks out
   tira(panel, [ax, az], [bx, bz], u0, u1, y0, y1, fuera, dentro = 0) {
+    if (this.base && y1 - y0 < 0.75 && u1 - u0 > 2 && fuera >= 0.1 && fuera <= 1 && y1 - y0 > 0.12 && y0 > 0.5 && this.parteMuro('cornisa', [ax, az], [bx, bz], { panel, u0, u1, y0, y1, fuera, dentro })) return
+    if (this.base && panel !== 'madera' && y1 - y0 > 2.4 && u1 - u0 < 1 && fuera >= 0.1 && fuera <= 0.5 && dentro === 0 && this.parteMuro('pilastra', [ax, az], [bx, bz], { panel, u0, u1, y0, y1, fuera })) return
     const L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / L, dz = (bz - az) / L
     const q = (u, d) => [ax + dx * u - dz * d, az + dz * u + dx * d]
     this.prisma(panel, [q(u0, fuera), q(u1, fuera), q(u1, -dentro), q(u0, -dentro)], y0, y1, { base: y0 > 0 })
@@ -185,6 +214,7 @@ export class Modelo {
 
   // pointed battlements on top of a wall
   almenas(panel, a, b, y, { paso = 1.6, w = 0.7, h = 0.9, g = 0.45, punta = 0.4 } = {}) {
+    if (this.parteMuro('almenas', a, b, { panel, L: Math.hypot(b[0] - a[0], b[1] - a[1]), y, paso, w, h, g, punta })) return
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / paso))
     const dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L
     for (let i = 0; i < n; i++) {
@@ -224,6 +254,7 @@ export class Modelo {
 
   // horizontal bar set: railing between two points
   baranda(panel, a, b, y, alto = 1, paso = 0.35) {
+    if (this.parteMuro('baranda', a, b, { panel, L: Math.hypot(b[0] - a[0], b[1] - a[1]), y, alto, paso })) return
     const L = Math.hypot(b[0] - a[0], b[1] - a[1])
     this.tira(panel, a, b, 0, L, y + alto - 0.07, y + alto, 0.03, 0.03)
     if (!this.fino) { this.tira(panel, a, b, 0, L, y + 0.4, y + 0.5, 0.02, 0.02); return }
@@ -232,6 +263,7 @@ export class Modelo {
   }
 
   cruz(panel, x, y, z, h, giro = 0) {
+    if (this.base) { this.en(x, y, z, giro, () => this.parte('cruz', { panel, h })); return }
     const t = h * 0.05
     this.en(x, y, z, giro, () => {
       this.caja(panel, -t, 0.001, -t, t, h, t)
@@ -241,6 +273,7 @@ export class Modelo {
 
   // standing figure, facing +Z before the turn
   figura(panel, x, y, z, h, giro = 0, cabeza = panel) {
+    if (this.base) { this.en(x, y, z, giro, () => this.parte('figura', { panel, cabeza, h })); return }
     const l = this.fino ? 10 : 6
     this.en(x, y, z, giro, () => {
       this.torno(panel, 0, 0, [[h * 0.15, 0.001], [h * 0.13, h * 0.3], [h * 0.1, h * 0.55], [h * 0.14, h * 0.78], [h * 0.11, h * 0.83], [h * 0.035, h * 0.86], [0, h * 0.87]], l)
@@ -252,7 +285,7 @@ export class Modelo {
 
   // flight of steps climbing towards -d from the front edge a-b
   escalera(panel, a, b, y0, y1, fondo) {
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.round((y1 - y0) / (this.fino ? 0.28 : 0.6)))
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.round((y1 - y0) / (this.base ? 0.17 : this.fino ? 0.28 : 0.6)))
     for (let i = 0; i < n; i++) this.tira(panel, a, b, 0, L, y0, y0 + (y1 - y0) * (i + 1) / n, -fondo * i / n, fondo)
   }
 }
@@ -266,7 +299,7 @@ const vanosPatio = (a, b, alto) => {
 }
 
 function forma({ u, v, w, h, t = 'r' }, fino) {
-  const a = w / 2, n = fino ? 10 : 6
+  const a = w / 2, n = fino ? 14 : 6
   if (t === 'o') return Array.from({ length: n * 2 }, (_, i) => { const q = i / n * Math.PI; return [u + a * Math.cos(q), v + h / 2 + h / 2 * Math.sin(q)] })
   if (t === 'a') return [[u - a, v], [u + a, v], ...Array.from({ length: n + 1 }, (_, i) => { const q = i / n * Math.PI; return [u + a * Math.cos(q), v + h - a + a * Math.sin(q)] })]
   if (t === 'g') {

@@ -1,7 +1,7 @@
 // Free mode: walk around Morelos with a character and talk to people who tell checked facts.
 // The people are made up; what they tell comes from personajes.json, with its source.
 /* global map, maplibregl, caminando, libre, detener, popup */
-import { THREE, teselas, indice, escena, conBruma, aEscena, suelo, comun, unidadDe, cadaCuadro, tocables } from './ciudad.js'
+import { THREE, teselas, indice, escena, conBruma, aEscena, suelo, comun, unidadDe, cadaCuadro, tocables, cubiertas, peaton } from './ciudad.js'
 
 export const personajes = await fetch('./personajes.json').then(r => { if (!r.ok) throw new Error('personajes ' + r.status); return r.json() })
 const $ = s => document.querySelector(s), RAD = Math.PI / 180
@@ -11,7 +11,11 @@ const merc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll)
 
 // ---------- people ----------
 const mat = new THREE.MeshLambertMaterial({ vertexColors: true })
-mat.onBeforeCompile = conBruma
+mat.onBeforeCompile = shader => {
+  conBruma(shader)
+  // people carry a little light of their own after dark, so their faces can be seen
+  shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nluzPropia = diffuseColor.rgb * vec3(1.0, 0.86, 0.68) * 0.34 * uLuces;')
+}
 const pintar = (g, c) => {
   g = g.index ? g.toNonIndexed() : g
   const k = new THREE.Color(c), v = new Float32Array(g.attributes.position.count * 3)
@@ -71,7 +75,20 @@ function persona(ropa) {
   g.userData.mover(0, 0)
   return g
 }
-const altura = (ll, x, z) => { const a = suelo(x, z), b = map.queryTerrainElevation(ll); return a === null ? b : Math.max(a, b ?? a) }
+// floor under someone whose feet are at `y`: the ground, or the deck of a bridge when already up there
+const altura = (ll, x, z, y) => {
+  const a = suelo(x, z), b = map.queryTerrainElevation(ll)
+  let h = a === null ? b : Math.max(a, b ?? a)
+  for (const [d, losa] of cubiertas(x, z)) if (d > h && (y === undefined ? !losa : d <= y + 1.2)) h = d
+  return h
+}
+// the side of a ramp, or a deck too low to go under; from a bridge nobody jumps down
+const muro = (x, z, y) => {
+  const c = cubiertas(x, z)
+  if (c.some(([d, losa]) => d > y + 1.2 && (!losa || d - losa < y + 1.9))) return true
+  const s = suelo(x, z)
+  return y - Math.max(s ?? y, ...c.filter(([d]) => d <= y + 1.2).map(q => q[0])) > 2.2 && cubiertas(pos.x, pos.z).length > 0
+}
 
 // ---------- who has been met ----------
 const conocidos = new Set((() => { try { return JSON.parse(localStorage.getItem('morelos-personajes')) ?? [] } catch { return [] } })())
@@ -161,7 +178,7 @@ const TECLAS = { arrowleft: 'i', a: 'i', arrowright: 'd', d: 'd', arrowup: 'a', 
 const teclas = new Set(), palanca = { x: 0, y: 0 }
 let corre = false, antes = 0, bucle = 0
 const FOCO = () => 0.5 / Math.tan(map.getVerticalFieldOfView() * Math.PI / 360) * map.getContainer().clientHeight
-const zoomDe = (metros, lat) => Math.min(24, Math.log2(78271.517 * Math.cos(lat * RAD) * FOCO() / metros))
+const zoomDe = (metros, lat) => Math.min(26, Math.log2(78271.517 * Math.cos(lat * RAD) * FOCO() / metros))
 function paso(ahora) {
   bucle = requestAnimationFrame(paso)
   const dt = Math.min((ahora - antes) / 1000, 0.1)
@@ -173,7 +190,7 @@ function paso(ahora) {
     x /= L; y /= L
     const dx = (Math.sin(b) * y + Math.cos(b) * x) * v, dz = (-Math.cos(b) * y + Math.sin(b) * x) * v
     // against a wall, slide along it
-    for (const [a, c] of [[dx, dz], [dx, 0], [0, dz]]) if ((a || c) && suelo(pos.x + a, pos.z + c) !== null && libreEn(pos.x + a, pos.z + c)) { pos.x += a; pos.z += c; break }
+    for (const [a, c] of [[dx, dz], [dx, 0], [0, dz]]) if ((a || c) && suelo(pos.x + a, pos.z + c) !== null && libreEn(pos.x + a, pos.z + c) && !(pos.y !== undefined && muro(pos.x + a, pos.z + c, pos.y))) { pos.x += a; pos.z += c; break }
     const quiere = Math.atan2(dx, dz), falta = ((quiere - yo.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI
     yo.rotation.y += falta * Math.min(1, dt * 12)
     // the camera drifts behind when turning, so one hand is enough to walk
@@ -182,7 +199,7 @@ function paso(ahora) {
   }
   estado.fuerza += ((anda ? 1 : 0) - estado.fuerza) * Math.min(1, dt * 10)
   yo.userData.mover(estado.fase, estado.fuerza)
-  const m = aMapa(pos.x, pos.z), ll = m.toLngLat(), piso = altura(ll, pos.x, pos.z)
+  const m = aMapa(pos.x, pos.z), ll = m.toLngLat(), piso = altura(ll, pos.x, pos.z, pos.y)
   pos.y = pos.y === undefined || Math.abs(piso - pos.y) > 6 ? piso : pos.y + (piso - pos.y) * Math.min(1, dt * 10)
   yo.position.set(pos.x, pos.y, pos.z)
   // bring the camera closer when a building is behind
@@ -190,7 +207,7 @@ function paso(ahora) {
   let largo = estado.lejos
   for (let d = 0.8; d < estado.lejos + 0.6; d += 0.5) {
     const H = obstaculo(pos.x - Math.sin(b) * Math.sin(inc) * d, pos.z + Math.cos(b) * Math.sin(inc) * d)
-    if (H > 1.1 + Math.cos(inc) * d) { largo = Math.max(1.8, d - 0.7); break }
+    if (H > 1.1 + Math.cos(inc) * d) { largo = Math.max(0.2, d - 0.7); break }
   }
   estado.largo += (largo - estado.largo) * Math.min(1, dt * (largo < estado.largo ? 14 : 3))
   const firma = [pos.x, pos.y, pos.z, estado.rumbo, estado.inclina, estado.largo].map(v => v.toFixed(3)).join()
@@ -198,7 +215,11 @@ function paso(ahora) {
     estado.firma = firma
     // haze in metres, not relative to how close the camera is
     comun.uLejos.value.set(130 / estado.largo, 420 / estado.largo)
-    map.jumpTo({ center: ll, elevation: pos.y + 1.15, zoom: zoomDe(estado.largo, ll.lat), bearing: estado.rumbo, pitch: estado.inclina })
+    // the map cannot come closer than CERCA: with a wall right behind, the point looked at moves ahead
+    // instead, and one's own body, which would cover everything, is not drawn
+    const CERCA = 1.3, falta = Math.max(0, CERCA - estado.largo) * Math.sin(inc)
+    yo.visible = estado.largo > CERCA
+    map.jumpTo({ center: falta ? aMapa(pos.x + Math.sin(b) * falta, pos.z - Math.cos(b) * falta).toLngLat() : ll, elevation: pos.y + 1.15, zoom: zoomDe(Math.max(CERCA, estado.largo), ll.lat), bearing: estado.rumbo, pitch: estado.inclina })
   } else if (estado.fuerza > 0.01) map.triggerRepaint()
   // who is within reach
   let mejor = null, dm = 4.2
@@ -274,7 +295,7 @@ onChange(() => { contar(); avisar(); if (hablando) decir() })
 
 // ---------- going in and out ----------
 const MANIJAS = ['dragPan', 'dragRotate', 'touchZoomRotate', 'touchPitch', 'scrollZoom', 'keyboard', 'doubleClickZoom', 'boxZoom']
-const LETREROS = ['lugar-punto', 'lugar-nombre', 'lugar-monumento']
+const LETREROS = ['lugar-punto', 'lugar-nombre']
 const lejania = comun.uLejos.value.clone(), vistos = new Map()
 let turno = 0
 export async function entrar(centro) {
@@ -285,12 +306,15 @@ export async function entrar(centro) {
   callar()
   const c = map.getCenter()
   // from the wide view, start where there are people to talk to
-  centro ??= map.getZoom() >= 15 ? [c.lng, c.lat] : [-99.23436, 18.92172]
+  if (!centro) {
+    const cerca = personajes.map(q => [c.distanceTo(new maplibregl.LngLat(...q.centro)), q.centro]).sort((a, b) => a[0] - b[0])[0]
+    centro = map.getZoom() < 15 ? [-99.23436, 18.92172] : map.getZoom() < 18 && cerca[0] < 400 ? cerca[1] : [c.lng, c.lat]
+  }
   document.body.classList.add('caminando')
   popup.remove()
   for (const m of MANIJAS) map[m].disable()
   map.setMaxPitch(85)
-  map.setMaxZoom(24)
+  map.setMaxZoom(26)
   $('#viaje').hidden = false
   teclas.clear()
   if (yo) yo.visible = false
@@ -323,6 +347,7 @@ export async function entrar(centro) {
   if (!yo) { yo = persona({ camisa: '#8b2243', pantalon: '#34465c', gorra: '#e8dcc0', mochila: '#3f6a4c' }); escena.add(yo) }
   yo.visible = true
   pos = { x, z }
+  peaton.pos = pos
   estado = { rumbo: mejor ? mejor.rumbo + (innerWidth < innerHeight ? 11 : 24) : map.getBearing(), inclina: 79, lejos: 6.5, largo: 6.5, fase: 0, fuerza: 0, arrastra: false }
   yo.rotation.y = Math.PI - (mejor?.rumbo ?? estado.rumbo) * RAD
   comun.uPaseo.value = 1
@@ -347,7 +372,7 @@ export function salir() {
   vistos.clear()
   if (yo) yo.visible = false
   const c = map.getCenter()
-  pos = null
+  pos = peaton.pos = null
   for (const m of MANIJAS) map[m].enable()
   map.setCenterClampedToGround(true)
   map.jumpTo({ center: c, zoom: 17.5, pitch: 55, elevation: map.queryTerrainElevation(c) ?? 0 })

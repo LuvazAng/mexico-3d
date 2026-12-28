@@ -1,16 +1,27 @@
-// node web/scripts/monumentos/generar.mjs   writes web/public/morelos/monumentos/<id>/ and indice.json
-import { mkdirSync, writeFileSync } from 'node:fs'
+// Three steps:
+//   node web/scripts/monumentos/generar.mjs <folder>                   lod0, manifests, indice.json and <folder>/<id>.base.json
+//   blender -b -P web/scripts/monumentos/detallar.py -- <folder> [id]  adds the detail in Blender and writes lod1
+//   npm i --no-save meshoptimizer && node web/scripts/monumentos/empacar.mjs          compresses lod1 in place
+// Without <folder> only the light level is rebuilt.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Modelo } from './kit.mjs'
 import { glb, PANELES } from './glb.mjs'
 import { MODELOS } from './modelos.mjs'
 
-const destino = new URL('../../public/morelos/monumentos/', import.meta.url), indice = []
+const destino = new URL('../../public/morelos/monumentos/', import.meta.url), indice = [], carpeta = process.argv[2]
+if (carpeta) mkdirSync(carpeta, { recursive: true })
 const mLat = 110650, mLng = lat => 111320 * Math.cos(lat * Math.PI / 180)
 const commons = f => 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(f.replaceAll(' ', '_'))
 
 for (const d of MODELOS) {
   const [lods, tris] = [[], []]
   let centro, alto, usados, radio
+  if (carpeta) {
+    const b = new Modelo(true, true)
+    b.campanas = d.campanas
+    d.hacer(b)
+    writeFileSync(`${carpeta}/${d.id}.base.json`, JSON.stringify({ id: d.id, mira: d.mira, paneles: PANELES, tris: Object.fromEntries([...b.tris].map(([k, l]) => [k, l.flat(2).map(v => Math.round(v * 1e4) / 1e4)])), partes: b.partes }))
+  }
   for (const fino of [true, false]) {
     const m = new Modelo(fino)
     d.hacer(m)
@@ -24,6 +35,7 @@ for (const d of MODELOS) {
       radio = Math.hypot(x[1] - x[0], z[1] - z[0]) / 2
       usados = [...m.tris.keys()]
     }
+    if (fino && carpeta) { const q = `${carpeta}/${d.id}.base.json`, b = JSON.parse(readFileSync(q)); writeFileSync(q, JSON.stringify({ ...b, centro, alto })) }
     lods.push(glb(m.tris, centro))
     tris.push(v.length / 3)
   }
@@ -31,7 +43,6 @@ for (const d of MODELOS) {
   const lat = d.ref[1] - centro[1] / mLat, lng = d.ref[0] + centro[0] / mLng(d.ref[1]), r = x => Math.round(x * 1e6) / 1e6
   const dir = new URL(d.id + '/', destino)
   mkdirSync(dir, { recursive: true })
-  writeFileSync(new URL('lod1.glb', dir), lods[0])
   writeFileSync(new URL('lod0.glb', dir), lods[1])
   writeFileSync(new URL('manifest.json', dir), JSON.stringify({
     version: 1, id: d.id, name: d.name, city_id: 'morelos', center: [r(lng), r(lat)], height_m: alto,
@@ -42,6 +53,7 @@ for (const d of MODELOS) {
   writeFileSync(new URL('CREDITOS.md', dir), `# ${d.name}
 
 Modelo original generado con \`web/scripts/monumentos\`, licencia MIT. No contiene texturas ni geometría de terceros.
+El nivel detallado (\`lod1.glb\`) se completa en Blender; sus esculturas, relieves y ornamentos son interpretación propia, no copia ni levantamiento.
 
 - Planta y ubicación: colaboradores de OpenStreetMap (ODbL), cotejadas a la vista con imagen aérea.
 - Altura: ${d.alturaPublicada ? 'publicada en la fuente de `height_source`.' : `**estimada** (${alto} m) por proporción en fotografía. No es una medición.`}
