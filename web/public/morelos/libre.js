@@ -1,6 +1,6 @@
 // Free mode: walk around Morelos with a character and talk to people who tell checked facts.
 // The people are made up; what they tell comes from personajes.json, with its source.
-/* global map, maplibregl, caminando, libre, detener, popup */
+/* global MAX_INCLINA, MAX_ZOOM, map, maplibregl, caminando, libre, detener, popup */
 import { THREE, teselas, indice, escena, conBruma, aEscena, suelo, sueloZona, comun, unidadDe, cadaCuadro, tocables, cubiertas, peaton } from './ciudad.js'
 
 export const personajes = await fetch('./personajes.json').then(r => { if (!r.ok) throw new Error('personajes ' + r.status); return r.json() })
@@ -382,8 +382,8 @@ export function salir() {
   for (const m of MANIJAS) map[m].enable()
   map.setCenterClampedToGround(true)
   map.jumpTo({ center: c, zoom: 17.5, pitch: 55, elevation: map.queryTerrainElevation(c) ?? 0 })
-  map.setMaxPitch(75)
-  map.setMaxZoom(20.5)
+  map.setMaxPitch(MAX_INCLINA)
+  map.setMaxZoom(MAX_ZOOM)
 }
 
 const enModo = () => !!pos

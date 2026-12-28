@@ -18,10 +18,13 @@ import sys
 from array import array
 
 import bpy
+from mathutils import Matrix
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-if AQUI not in sys.path:
-    sys.path.insert(0, AQUI)
+for d in (AQUI, os.path.join(AQUI, '../estatuas')):
+    if d not in sys.path:
+        sys.path.insert(0, d)
+import lejos
 import taller
 importlib.reload(taller)
 from taller import Taller, PI
@@ -123,6 +126,10 @@ def a_escena(id_, partes, sombra, paneles, lugar):
         o.location = (*lugar, 0)
         col.objects.link(o)
     return col
+
+
+# read on the photographs
+INSCRIPCION_PACHECO = ['GENERAL DE DIVISION', 'MINISTRO DE GUERRA', 'GOBNOR DEL DISTRITO FEDERAL', 'MINISTRO DE FOMENTO', 'GOBERNADOR CONSTITUCIONAL', 'DEL ESTADO DE MORELOS', 'DESDE OCTUBRE DE 1877', 'HASTA ABRIL DE 1879']
 
 
 # ---------- shared details ----------
@@ -514,30 +521,87 @@ def _(t):
                 t.columna('blanco', math.cos(q) * .95, math.sin(q) * .95, 20.9, 22.7, .1, estrias=0, capitel='toscano', lados=8)
 
 
+def plancha(t, panel, P, z, grueso=.05):
+    """flat piece with that outline (listed from the bottom right, turning left), its face at z"""
+    c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
+    for a, b in zip(P, P[1:] + P[:1]):
+        t.tri(panel, (a[0], a[1], z), (b[0], b[1], z), (c[0], c[1], z), [(0, 0, 1)] * 3)
+        d = (b[1] - a[1], a[0] - b[0])
+        k = 1 if d[0] * (a[0] - c[0]) + d[1] * (a[1] - c[1]) > 0 else -1
+        t.quad(panel, (a[0], a[1], z - grueso), (b[0], b[1], z - grueso), (b[0], b[1], z), (a[0], a[1], z), [(d[0] * k, d[1] * k, 0)] * 4)
+
+
+def lema(t, panel, texto, camino, z, alto):
+    """letters that follow a line, their feet towards the inside of a clockwise path"""
+    tramos = [math.dist(a, b) for a, b in zip(camino, camino[1:])]
+    total, n = sum(tramos), len(texto)
+    for i, letra in enumerate(texto):
+        s = total * (i + .5) / n
+        if letra == ' ':
+            continue
+        for (a, b), L in zip(zip(camino, camino[1:]), tramos):
+            if s <= L:
+                break
+            s -= L
+        q = math.atan2(b[1] - a[1], b[0] - a[0])
+        cu = bpy.data.curves.new('letra', 'FONT')
+        cu.body, cu.size, cu.extrude, cu.resolution_u, cu.align_x, cu.align_y = letra, alto, .008, 1, 'CENTER', 'CENTER'
+        ob = bpy.data.objects.new('letra', cu)
+        bpy.context.scene.collection.objects.link(ob)
+        ob.location, ob.rotation_euler = (a[0] + (b[0] - a[0]) * s / L, a[1] + (b[1] - a[1]) * s / L, z), (0, 0, q)
+        bpy.context.view_layer.update()
+        t.objeto(panel, ob, suave=False)
+
+
 @monumento('palacio-de-gobierno', sencillo=True, celda=3.2, clavos=False)
 def _(t):
     P = [(-23.2, -33.1), (13.8, -37.5), (23.2, 33), (-15, 37.5)]
-    C = 'cantera'
+    C, T = 'cantera', 'tezontle-oscuro'
     a, b = P[2], P[1]
     L = math.dist(a, b)
     c = L / 2
-    with t.muro(a, b):
-        # state coat of arms and the motto that is read on it
-        t.barrido('cantera', [(c + 1.1, 9.95), (c + 1.1, 12.7), (c - 1.1, 12.7), (c - 1.1, 9.95)], [(-.12, .2), (-.12, .4), (.1, .46), (.22, .4), (.22, 0)], True)
-        for x in (-1, 1):
-            t.tubo('verde', [(c + x * .5, 10.75, .3), (c + x * .38, 11.4, .32), (c + x * .5, 11.9, .3)], .05, 5)
-        t.tubo('verde', [(c, 10.7, .36), (c, 12.0, .36)], .06, 5)
+    with t.muro(a, b), t.en(c, 0, 0):
+        # coat of arms: rose border with the motto, blue field, maize, mountain and star
+        def escudo(w, y0, y1, r):
+            return [(w, y0 + r), (w, y1), (-w, y1), (-w, y0 + r), (-w * .86, y0 + r * .55), (-w * .5, y0 + r * .28), (0, y0), (w * .5, y0 + r * .28), (w * .86, y0 + r * .55)]
+        plancha(t, 'dorado', escudo(1.32, 9.42, 13.12, .75), .34, .34)
+        plancha(t, 'rosa', escudo(1.27, 9.49, 13.07, .72), .4, .1)
+        plancha(t, 'dorado', escudo(.93, 9.93, 12.72, .6), .42, .05)
+        plancha(t, 'azul-escudo', escudo(.89, 9.98, 12.68, .58), .43, .05)
+        lema(t, 'vano', 'LA TIERRA VOLVERA A QUIENES LA TRABAJAN CON SUS MANOS', [(-.1, 9.72), (-.7, 9.93), (-1.1, 10.25), (-1.1, 12.9), (1.1, 12.9), (1.1, 10.25), (.7, 9.93), (.1, 9.72)], .402, .2)
+        plancha(t, 'dorado', [(.78, 10.3), (0, 11.08), (-.78, 10.3), (-.45, 10.14), (0, 10.06), (.45, 10.14)], .47, .06)
+        plancha(t, 'crema', [(.2, 10.12), (.12, 10.75), (0, 11.0), (-.12, 10.6), (-.2, 10.12)], .48, .03)
+        t.tubo('verde', [(0, 10.95, .48), (.02, 11.5, .5), (0, 12.1, .48)], .055, 6, .03)
         for k in range(4):
             for s in (-1, 1):
-                t.tubo('verde', [(c, 10.9 + k * .26, .36), (c + s * .24, 11.08 + k * .26, .38), (c + s * .34, 10.96 + k * .26, .38)], .035, 4)
-        t.roseton('amarillo', c, 12.28, .3, .2, .06, 8)
-        t.follaje(C, c - 3.9, 15.0, c - 1.4, 16.2, 0, .1)
-        t.follaje(C, c + 1.4, 15.0, c + 3.9, 16.2, 0, .1)
-        S = [(c + 4.2, 14.8), (c + 3.2, 15.2), (c + 2.6, 16.6), (c + 1.9, 17.3), (c + 1.2, 18.5), (c, 19), (c - 1.2, 18.5), (c - 1.9, 17.3), (c - 2.6, 16.6), (c - 3.2, 15.2), (c - 4.2, 14.8)]
-        t.barrido(C, S, [(-.2, 0), (-.2, .16), (.02, .3), (.14, .3), (.14, -1)])
-        for x, y in ((c - 4.1, 14.9), (c + 4.1, 14.9), (c - 2.7, 16.7), (c + 2.7, 16.7)):
-            t.torno(C, x, -.4, [(.24, y), (.24, y + .3), (.14, y + .4), (.3, y + .75), (.12, y + 1.05), (0, y + 1.35)], 10)
-    # roof balustrade and lanterns of the arcade
+                y = 11.05 + k * .24
+                t.tubo('verde', [(0, y, .48), (s * .2, y + .16, .53), (s * .4, y + .12, .52), (s * .5, y - .04, .5)], .05, 5, .012)
+        for s in (-1, 1):
+            t.tubo('blanco', [(s * .1, 12.12, .5), (s * .32, 12.16, .52), (s * .52, 12.32, .5)], .085, 5, .07)
+        plancha(t, 'blanco', [((.2 if k % 2 == 0 else .08) * math.sin(-PI * k / 5) * -1, 12.42 + (.2 if k % 2 == 0 else .08) * math.cos(PI * k / 5)) for k in range(10)], .5, .06)
+        # stepped gable: concave steps with a moulded edge, volutes below and at the top
+        borde = [(4.4, 14.1), (4.4, 14.6), (3.95, 14.75), (3.85, 15.15), (3.62, 15.2)]
+        cima = [(3.55, 16.3), (2.95, 16.42), (2.85, 16.75), (2.5, 16.85), (2.42, 17.35), (1.95, 17.45), (1.85, 17.85), (1.38, 17.95), (1.28, 18.45), (1.2, 18.75), (.75, 19.05), (0, 19.2)]
+        for s in (-1, 1):
+            for Q in (borde, cima):
+                q = [(s * x, y) for x, y in Q]
+                t.barrido(C, q if s > 0 else q[::-1], [(-.16, 0), (-.16, .14), (.02, .24), (.13, .22), (.13, -1)])
+            for x, y, r, g in ((3.72, 15.75, .42, .62), (.95, 18.62, .26, .5)):          # volutes
+                t.tubo(C, [(s * (x + r * (1 - .09 * k) * math.cos(-PI / 2 + k * .62)), y + r * (1 - .09 * k) * math.sin(-PI / 2 + k * .62), .16) for k in range(10)], .09, 6, .05)
+            # pilasters of the opening
+            t.caja(C, s * 1.28 - .27, 14.1, 0, s * 1.28 + .27, 14.95, .5, .03)
+            t.caja(C, s * 1.28 - .2, 14.95, 0, s * 1.28 + .2, 17.2, .36, .03)
+            t.torno(C, s * 1.28, .3, [(.16, 14.95), (.2, 15.1), (.15, 15.2), (.17, 16.2), (.13, 16.75), (.22, 16.95), (.25, 17.1), (.25, 17.2)], 12, estrias=8)
+            t.follaje(C, s * 1.28 - .2, 14.25, s * 1.28 + .2, 14.85, .5, .05)
+        t.caja(C, -1.0, 14.1, 0, 1.0, 14.95, .3, .03)
+        # copper hood over the bell
+        F = [[(.98 * math.cos(q) * math.cos(h), 16.75 + 1.25 * math.sin(h), .1 + 1.0 * math.sin(q) * math.cos(h)) for q in (PI * i / 16 for i in range(17))] for h in (PI / 2 * k / 7 for k in range(8))]
+        t.rejilla('bronce-verde', [[p for p in f[::-1]] for f in F], False)
+        for i in range(0, 17, 2):
+            t.tubo('bronce-verde', [f[i] for f in F], .022, 4)
+        t.tubo('bronce-verde', F[0], .045, 6)
+        t.roseton(C, 0, 18.55, .1, .34, .16, 8)
+    # crenellated parapet, water spouts, frames and lanterns of the arcade
     for i in range(4):
         a, b = P[(i + 1) % 4], P[i]
         L = math.dist(a, b)
@@ -545,17 +609,39 @@ def _(t):
         with t.muro(a, b):
             for k in range(n):
                 x0, x1 = k * L / n + .34, (k + 1) * L / n - .34
-                m = 9
-                for j in range(m):
-                    x = x0 + (x1 - x0) * (j + .5) / m
-                    t.torno(C, x, -.12, [(.07, 14.1), (.05, 14.2), (.1, 14.36), (.05, 14.55), (.07, 14.62)], 5)
-                t.caja(C, x0 - .1, 14.62, -.24, x1 + .1, 14.76, .02, .02, atras=True)
-                x = (x0 + x1) / 2
+                if i == 1 and x1 > L / 2 - 4.4 and x0 < L / 2 + 4.4:
+                    if x0 > L / 2 or x1 < L / 2:
+                        pass
+                    else:
+                        x0 = x1
+                if x1 - x0 > .5:
+                    t.caja(T, x0 - .1, 14.1, -.4, x1 + .1, 14.42, .02, 0, True)
+                    m = 6
+                    for j in range(m):
+                        x = x0 + (x1 - x0) * (j + .5) / m
+                        if i == 1 and abs(x - L / 2) < 4.7:
+                            continue
+                        t.caja(T, x - .23, 14.42, -.36, x + .23, 14.72, 0, 0, True)
+                        t.caja(C, x - .29, 14.72, -.42, x + .29, 14.84, .05, .02, True)
+                x = (k + .5) * L / n
+                # spout on its corbel
+                if not (i == 1 and k == n // 2):
+                    t.caja(C, x - .12, 13.0, 0, x + .12, 13.22, .95, .03, True)
+                    t.caja(C, x - .08, 13.22, 0, x + .08, 13.34, .8, .02)
+                    t.torno(C, x, .1, [(0, 12.5), (.09, 12.56), (.08, 12.66), (.16, 12.76), (.18, 13.0)], 10)
+                # stone strips from the window up to the cornice
+                w = 1.1 if i == 1 and abs(k - (n - 1) / 2) < 2 else .8
+                for s in (-1, 1):
+                    t.caja(C, x + s * (w + .17) - .17, 5.5, 0, x + s * (w + .17) + .17, 9.3, .13, .02)
+                # impost between the twin windows
+                for s in (-1, 0, 1):
+                    y = 11.6
+                    t.caja(C, x + s * 1.62 - .16, y, 0, x + s * 1.62 + .16, y + .28, .2, .04)
                 if k % 2 == 0:
                     t.tubo('herreria', [(x, 4.75, -1), (x, 3.75, -1)], .015, 4)
                     t.torno('herreria', x, -1, [(.05, 3.05), (.16, 3.2), (.2, 3.65), (.04, 3.85)], 6, suave=False)
-                # stone vault ribs seen through the arches
-                t.caja('cantera', k * L / n - .3, 0, -2.6, k * L / n + .3, 4.9, -2.3) if 0 < k else None
+                if 0 < k:                                    # pillars seen through the arches
+                    t.caja(C, k * L / n - .3, 0, -2.6, k * L / n + .3, 4.9, -2.3)
     with t.en((P[1][0] + P[2][0]) / 2 - 8, 14, (P[1][1] + P[2][1]) / 2):
         t.tubo('herreria', [(0, 0, 0), (0, 5.5, 0)], .05, 6)
         t.bulto('dorado', 0, 5.6, 0, .12, .12, .12)
@@ -745,41 +831,151 @@ def _(t):
         t.tubo('teja', [(-X + 1.9, 5.26, 0), (X - 1.9, 5.26, 0)], .14, 6)
 
 
-@monumento('monumento-carlos-pacheco', celda=.6)
-def _(t):
-    B = 'blanco'
-    for i in range(4):
-        with t.en(0, 0, 0, i * PI / 2):
-            for y0, y1, r, f in ((1.6, 1.78, .95, .14), (3.15, 3.5, .95, .26), (4.95, 5.3, .75, .24)):
-                with t.en(0, 0, r):
-                    t.cornisa(B, -r, r, y0, y1, f, 0, y1 - y0 > .3)
-            with t.en(0, 0, .95):
-                t.barrido(B, [(.66, 1.95), (.66, 2.95), (-.66, 2.95), (-.66, 1.95)], [(0, 0), (0, .04), (.08, .04), (.08, 0)], True)
-            with t.en(0, 0, .75):
-                t.follaje(B, -.5, 4.4, .5, 4.85, 0, .05)
-                t.barrido(B, [(.55, 3.7), (.55, 4.3), (-.55, 4.3), (-.55, 3.7)], [(0, 0), (0, .03), (.06, .03), (.06, 0)], True)
-            t.torno('herreria', 2.2, 2.2, [(.1, .5), (.08, .7), (.06, 1.35), (.1, 1.45), (.05, 1.6), (0, 1.75)], 8)
-    with t.en(0, 0, 0, PI / 2):
-        with t.en(0, 0, .95):
-            t.texto('bronce', 'CARLOS PACHECO', 0, 2.38, .01, .17, .03)
+def anillo(t, panel, contorno, perfil):
+    """moulding all around a pedestal. contorno(d): points of the outline moved out by d; perfil: (d, y) upwards"""
+    for (d0, y0), (d1, y1) in zip(perfil, perfil[1:]):
+        A, B = contorno(d0), contorno(d1)
+        n = len(A)
+        for k in range(n):
+            a, b, c, d = A[k], A[(k + 1) % n], B[(k + 1) % n], B[k]
+            t.quad(panel, (b[0], y0, b[1]), (a[0], y0, a[1]), (d[0], y1, d[1]), (c[0], y1, c[1]))
 
 
-@monumento('monumento-a-morelos', celda=.6)
+def tapa(t, panel, P, y):
+    c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
+    for a, b in zip(P, P[1:] + P[:1]):
+        t.tri(panel, (b[0], y, b[1]), (a[0], y, a[1]), (c[0], y, c[1]))
+
+
+def curva(x0, y0, x1, y1, n=5, hueca=False):
+    """quarter round between two points of a moulding"""
+    s = [(math.sin(PI / 2 * i / n), 1 - math.cos(PI / 2 * i / n)) for i in range(n + 1)]
+    return [(x0 + (x1 - x0) * (b if hueca else a), y0 + (y1 - y0) * (a if hueca else b)) for a, b in s]
+
+
+def cuadro(r):
+    return lambda d: [(-r - d, -r - d), (r + d, -r - d), (r + d, r + d), (-r - d, r + d)]
+
+
+def marco(t, panel, x0, y0, x1, y1, z=0.0, g=.05, s=.03):
+    with t.en(0, 0, z):
+        t.barrido(panel, [(x1, y0), (x1, y1), (x0, y1), (x0, y0)], [(0, 0), (0, s), (g * .5, s * 1.2), (g, s * .4), (g, 0)], True)
+
+
+def rotulos(t, panel, L, y, z, alto, paso, grueso=.012):
+    for i, r in enumerate(L):
+        t.texto(panel, r, 0, y - i * paso, z, alto, grueso)
+
+
+@monumento('monumento-a-zapata', celda=.8)
 def _(t):
-    S = 'piedra-oscura'
+    S = 'cantera-verde'
+    a, b, n = 1.99, .86, 12
+
+    def estadio(d):
+        return [(s * (a - b + (b + d) * math.cos(q)), s * (b + d) * math.sin(q)) for s in (1, -1) for q in (-PI / 2 + PI * i / n for i in range(n + 1))]
     with t.en(0, 0, 0, PI / 2):
-        # headscarf, sash, sword and the hem of the coat
-        with t.en(0, 1.5, 0):
-            t.torno(S, 0, 0, [(.205, 3.7), (.235, 3.74), (.24, 3.82), (.2, 3.93), (.1, 4.0), (0, 4.02)], 18)
-            t.tubo(S, [(-.08, 3.72, -.24), (-.16, 3.5, -.34), (-.13, 3.25, -.36)], .06, 6, .03)
-            t.tubo(S, [(-.4, 2.16, .1), (-.2, 2.12, .31), (.12, 2.08, .34), (.3, 1.75, .36), (.32, 1.4, .4)], .05, 6)
-            t.tubo('bronce', [(.55, 2.0, .05), (.72, 1.0, -.15), (.76, .35, -.35)], .04, 6, .02)
+        anillo(t, S, estadio, [(.05, 0), (.05, .24), (0, .24), (0, .26), *curva(0, .26, .06, .3), *curva(.06, .3, .0, .35)[1:], (0, 1.36), *curva(0, 1.36, .07, 1.41, hueca=True), (.07, 1.44), (0, 1.48), (0, 1.66),
+                               *curva(0, 1.66, .09, 1.77, hueca=True), (.12, 1.79), *curva(.12, 1.79, .15, 1.85), (.15, 1.9), (.12, 1.95)])
+        tapa(t, S, estadio(.12), 1.95)
+        for g in (0, PI):
+            with t.en(0, 0, 0, g):
+                # flat front between the round ends, three strips at each side of the panel
+                for s in (-1, 1):
+                    for k, (x, w, f) in enumerate(((.98, .05, .07), (1.09, .09, .1), (1.2, .05, .07))):
+                        t.caja(S, s * x - w, 0, b - .02, s * x + w, 1.68, b + f, .012)
+                t.caja(S, -.93, .36, b - .02, .93, 1.38, b + .012)
+                marco(t, S, -.9, .33, .9, 1.4, b, .07, .05)
+                for k, (r, h, y) in enumerate((('PLAZA DE ARMAS', .125, 1.17), ('EMILIANO ZAPATA', .15, .93), ('SALAZAR', .15, .74), ('(1910 - 2010)', .1, .53))):
+                    t.texto('piedra-oscura', r, 0, y, b + .012, h, .012)
+
+
+@monumento('monumento-carlos-pacheco', celda=.8)
+def _(t):
+    B, V = 'blanco', 'bronce-verde'
+    with t.en(0, 0, 0, PI / 2):
+        anillo(t, B, cuadro(1.52), [(.14, 0), (.14, .2), *curva(.14, .2, .0, .32, hueca=True), (0, 1.06), (.05, 1.08), *curva(.05, 1.08, .2, 1.2, hueca=True), (.24, 1.22), (.24, 1.32), (.05, 1.42), (-.32, 1.5)])
+        anillo(t, B, cuadro(1.17), [(0, 1.46), (0, 1.98), (.04, 2.0), *curva(.04, 2.0, .07, 2.05), *curva(.07, 2.05, -.0, 2.12)[1:], *curva(-.02, 2.13, -.24, 2.28, hueca=True), (-.22, 2.3), *curva(-.22, 2.3, -.28, 2.38), (-.36, 2.42)])
+        anillo(t, B, cuadro(.8), [(0, 2.4), (0, 3.86), (.02, 3.88), *curva(.02, 3.88, .07, 3.93, hueca=True), (.07, 3.96), (-.01, 3.99), (-.01, 4.2), *curva(0, 4.22, .13, 4.4, hueca=True), (.18, 4.42), *curva(.18, 4.42, .21, 4.52), (.21, 4.6), (.1, 4.7), (-.1, 4.72)])
+        tapa(t, B, cuadro(.7)(0), 4.72)
+        anillo(t, V, cuadro(.66), [(0, 4.7), (0, 4.82), (-.03, 4.87)])
+        tapa(t, V, cuadro(.63)(0), 4.87)
         for i in range(4):
             with t.en(0, 0, 0, i * PI / 2):
-                with t.en(0, 0, 1.6):
-                    t.moldura('cantera-gris', -1.6, 1.6, [(0, .38), (.06, .42), (.06, .5)])
-        with t.en(0, 0, 1.06):
-            t.texto('bronce', 'MORELOS', 0, .85, 0, .34, .05)
+                marco(t, B, -.58, 2.55, .58, 3.78, .8, .05, .03)
+                marco(t, B, -1.3, .42, 1.3, 1.0, 1.52, .05, .03)
+                # fence with spear heads
+                with t.en(0, 0, 2.6):
+                    for y in (.12, .3, .86, .98):
+                        t.caja('herreria', -2.6, y, -.02, 2.6, y + .035, .02, 0, True)
+                    for k in range(27):
+                        x = -2.5 + k * 5 / 26
+                        t.tubo('herreria', [(x, .02, 0), (x, .98, 0)], .011, 4)
+                        if k % 2:
+                            t.aro('herreria', x, .92, 0, .075, .018, .018, 10)
+                            t.aro('herreria', x, .21, 0, .07, .018, .018, 10)
+                t.torno('herreria', 2.6, 2.6, [(.07, 0), (.07, .1), (.045, .14), (.045, 1.0), (.07, 1.04), (.03, 1.1), (.065, 1.18), (.03, 1.26), (0, 1.42)], 8)
+        rotulos(t, 'piedra-oscura', INSCRIPCION_PACHECO, 3.5, .802, .068, .115, .008)
+        # bronze wreath with two palms
+        with t.en(0, .7, 1.53):
+            t.aro(V, 0, 0, 0, .15, .07, .06, 22)
+            for k in range(22):
+                q = k * 2 * PI / 22
+                t.bulto(V, math.cos(q) * .185, math.sin(q) * .185, .05, .035, .035, .03, 5, 3)
+            for s in (-1, 1):
+                t.tubo(V, [(s * .1, -.16, .03), (s * .4, -.09, .04), (s * .72, .06, .03)], .016, 5, .006)
+                for k in range(11):
+                    f = k / 10
+                    x, y = s * (.24 + .46 * f), -.13 + .17 * f * f
+                    for lado in (1, -1):
+                        L = .2 * (1 - .45 * f)
+                        q = .62 * lado + .25
+                        e = (x + s * math.cos(q) * L, y + math.sin(q) * L)
+                        m = (x + s * math.cos(q) * L * .5, y + math.sin(q) * L * .5)
+                        w = .022
+                        t.tri(V, (x, y, .03), (m[0], m[1] - w, .035), (m[0], m[1] + w, .065), None)
+                        t.quad(V, (x, y, .03), (m[0], m[1] - w, .03), (e[0], e[1], .035), (m[0], m[1] + w * .4, .07), [(0, 0, 1)] * 4)
+                        t.quad(V, (x, y, .03), (m[0], m[1] + w * .4, .07), (e[0], e[1], .035), (m[0], m[1] + w, .03), [(0, .5, .8)] * 4)
+
+
+@monumento('monumento-a-morelos', celda=1.0)
+def _(t):
+    B = 'basalto-labrado'
+
+    def octagono(r):
+        return lambda d: [((r + d) / math.cos(PI / 8) * math.cos(q), (r + d) / math.cos(PI / 8) * math.sin(q)) for q in ((i + .5) * PI / 4 for i in range(8))]
+    with t.en(0, 0, 0, PI / 2):
+        for r, y0, y1 in ((2.6, 0, .2), (2.2, .2, .42)):
+            anillo(t, B, octagono(r), [(0, y0), (0, y1 - .03), (-.03, y1)])
+            tapa(t, B, octagono(r - .03)(0), y1)
+        anillo(t, B, octagono(1.42), [(0, .42), (0, 1.18), (-.02, 1.2), (-.1, 1.38)])
+        tapa(t, B, octagono(1.32)(0), 1.38)
+        t.torno(B, 0, 0, [(1.24, 1.38), (1.2, 1.44), *curva(1.17, 1.46, .93, 1.78, 6, True)[0:], (.92, 1.9), (.98, 1.93)], 40)
+        t.torno(B, 0, 0, [(.98, 1.93), (1.04, 1.97), (1.07, 2.04), (1.07, 2.12), (1.03, 2.19), (.96, 2.23)], 40)
+        t.torno(B, 0, 0, [(.96, 2.23), (.88, 2.25), (.87, 2.27)], 40)
+        t.torno(B, 0, 0, [(.87, 2.27), (.87, 2.39), (.86, 2.4)], 40)
+        tapa(t, B, [(.86 * math.cos(k * PI / 20), .86 * math.sin(k * PI / 20)) for k in range(40)], 2.4)
+        for k in range(12):                       # round studs on the hollow moulding
+            q = (k + .5) * PI / 6
+            t.bulto(B, 1.03 * math.cos(q), 1.62, 1.03 * math.sin(q), .11, .11, .11, 10, 6)
+        t.texto('vano', 'MORELOS', 0, .86, 1.421, .3, .006)
+        t.texto('vano', '1815  1946', 0, .54, 1.421, .22, .006)
+
+
+@monumento('monumento-a-humboldt', celda=.6)
+def _(t):
+    def caja(d):
+        return [(-.6 - d, -.55 - d), (.6 + d, -.55 - d), (.6 + d, .55 + d), (-.6 - d, .55 + d)]
+    anillo(t, 'blanco', caja, [(0, 0), (-.03, 1.17), (-.05, 1.2)])
+    tapa(t, 'blanco', caja(-.05), 1.2)
+    with t.en(0, 0, .545):
+        t.caja('bronce', -.45, .22, 0, .45, 1.04, .035, .01)
+        marco(t, 'bronce', -.43, .24, .43, 1.02, .035, .025, .012)
+        rotulos(t, 'bronce-verde', ['ALEXANDER VON HUMBOLDT', '1769 - 1859'], .92, .037, .056, .09, .006)
+        # the ten lines of small print are only hinted
+        for i, w in enumerate((.31, .29, .37, .37, .31, .36, .27, 0, .34, .37, .37)):
+            if w:
+                t.caja('bronce-verde', -w, .762 - i * .036, .034, w, .776 - i * .036, .039, .002)
 
 
 @monumento('parroquia-el-calvario', celda=1.7)
@@ -1069,13 +1265,20 @@ def hacer(carpeta, id_, escena=True, destino=DESTINO):
     op = OPCIONES.get(id_, {})
     t = Taller(datos, **op)
     base = len(t.tris)
-    fig = {'monumento-carlos-pacheco': 'PROCER', 'monumento-a-morelos': 'PROCER', 'chapitel-del-calvario': 'VIRGEN'}.get(id_)
+    fig = {'chapitel-del-calvario': 'VIRGEN'}.get(id_)
     t.automatico(saltar=('figura',) if fig else ())
     if fig:
         for p in datos['partes']:
             if p['t'] == 'figura':
                 with t.parte(p):
                     t.figura('cantera-gris' if fig == 'VIRGEN' else p['panel'], p['h'], None if fig == 'VIRGEN' else p['cabeza'], fig, True)
+    for p in datos['partes']:
+        if p['t'] == 'escultura':
+            with t.parte(p):
+                for ob in lejos.esculpir(p['id']):
+                    # Blender has z up; here y is up
+                    ob.data.transform(Matrix.Rotation(-PI / 2, 4, 'X'))
+                    t.objeto(p['panel'], ob, p['escala'])
     if id_ in EXTRAS:
         EXTRAS[id_](t)
     detalle = len(t.tris)

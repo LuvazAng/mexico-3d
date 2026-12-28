@@ -7,7 +7,9 @@
     <title>Morelos 3D · México 3D</title>
     <link rel="icon" href="../marca.svg">
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com"><link rel="preload" as="fetch" crossorigin href="./monumentos/indice.json">
     <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }</script>
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"><link rel="modulepreload" href="./ciudad.js"><link rel="modulepreload" href="./trafico.js"><link rel="modulepreload" href="./hora.js">
     <style>
       @font-face {
         font-family: Manrope;
@@ -150,6 +152,10 @@
       .flotante::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--wine); border: 1.5px solid #faf8f4 }
       .flotante:hover span, .flotante:focus-visible span { background: var(--wine); color: #faf8f4 }
       .flotante:focus-visible { outline: none }
+      #flotantes, .maplibregl-popup, #hud .ayuda { transition: opacity .15s }
+      .arrastrando #flotantes, .arrastrando .maplibregl-popup, .arrastrando #hud .ayuda { opacity: 0 }
+      .arrastrando .flotante, .arrastrando .maplibregl-popup * { pointer-events: none !important }
+      .arrastrando, #hud .ayuda, .flotante { user-select: none; -webkit-user-select: none }
       #hud { display: none; position: fixed; top: 12px; left: 12px; z-index: 3; max-width: min(330px, calc(100vw - 76px)); pointer-events: none }
       .caminando #hud { display: block }
       .caminando.libre #hud { display: none }
@@ -277,6 +283,7 @@
     <script src="./i18n.js"></script>
     <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
+    <script src="./datos.js"></script>
     <script>
       const i18n = window.morelosI18n
       const MORELOS = [[-99.495, 18.332], [-98.633, 19.132]] // the whole state
@@ -291,7 +298,9 @@
       const plegar = si => cabeza.setAttribute('aria-expanded', !si)
       cabeza.onclick = () => plegar(cabeza.getAttribute('aria-expanded') === 'true')
       if (innerWidth <= 700) plegar(true)
-      maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile)
+      const protocolo = new pmtiles.Protocol()
+      maplibregl.addProtocol('pmtiles', protocolo.tile)
+      for (const f of ['morelos', 'vias']) protocolo.add(archivoTeselas(new URL(`./${f}.pmtiles`, location.href).href))
       // elevation tiles; the few that were changed under the archaeological zones come from this site
       maplibregl.addProtocol('relieve', async ({ url }, { signal }) => {
         const { relieve } = await import('./relieve/teselas.js')
@@ -310,7 +319,8 @@
       const color = fallback => ['match', ['get', 'tipo'], ...Object.entries(TIPOS).flatMap(([k, v]) => [k, v[1]]), fallback]
       const sources = {
         terrain: {
-          type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 15,
+          type: 'raster-dem', encoding: 'terrarium', tileSize: 512, // one level less than the screen could show: a quarter of the download
+          maxzoom: 15,
           tiles: ['relieve://{z}/{x}/{y}'],
           attribution: 'Tilezen Joerd',
         },
@@ -399,9 +409,10 @@
       }
       // it opens on the historic centre of Cuernavaca, seen from the south-west; the house button shows the whole state
       const CENTRO = { center: innerWidth <= 700 ? [-99.2355, 18.9209] : [-99.2359, 18.9211], zoom: innerWidth <= 700 ? 16.2 : 16.9, pitch: 58, bearing: 32 }
+      const MAX_ZOOM = 25, MAX_INCLINA = 80
       const map = new maplibregl.Map({
         container: 'map',
-        ...CENTRO, maxPitch: 75, maxZoom: 20.5,
+        ...CENTRO, maxPitch: MAX_INCLINA, maxZoom: MAX_ZOOM,
         // more than 1.5 device pixels per point costs a lot and shows little
         pixelRatio: Math.min(devicePixelRatio, ligero ? 1 : 1.5), canvasContextAttributes: { antialias: !ligero },
         style: { version: 8, glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf', sources, terrain: { source: 'terrain', exaggeration: 1 }, layers },
@@ -456,18 +467,78 @@
       // 'load' and 'idle' can wait forever on a slow tile, so the map shows on its first useful frame
       const listo = () => document.querySelector('#loading').classList.add('done')
       map.once('load', listo)
+      // the first streets are enough to start looking around: the rest keeps arriving
+      const primera = e => { if (e.tile && (e.sourceId === 'morelos' || e.sourceId === 'vias')) { map.off('data', primera); map.once('render', listo) } }
+      map.on('data', primera)
       // maplibre's own flyTo keeps an old ground height when there is terrain, which changes the final zoom
       // or buries the camera. This follows the same van Wijk path with jumpTo, which reads the right height.
-      let relieve = false, pendiente = null, vuelo = 0
+      let relieve = false, pendiente = null, vuelo = 0, alza = 0
+      // Very close, the point looked at can be off the ground: `alza` metres over it, so a statue's face can fill
+      // the screen. The wheel moves towards whatever is under the pointer.
+      const CERCANO = 19
+      const andando = () => document.body.classList.contains('caminando')
+      const cerca = (vista, z0) => {
+        if (vista.zoom < CERCANO) alza = 0
+        else if (vista.zoom < z0) alza = Math.max(0, alza * Math.min(1, (vista.zoom - CERCANO) / Math.max(.01, z0 - CERCANO)))
+      }
+      let meta = null, metaEn = 0
+      const apuntar = punto => {
+        const s = ciudad?.sitioDe(punto)
+        if (s) return s
+        const c = map.unproject(punto)
+        return { centro: c, alto: map.queryTerrainElevation(c) ?? map.getCenterElevation() }
+      }
+      const acercar = (punto, factor, nueva) => {
+        if (nueva) meta = apuntar(punto)
+        const z0 = map.getZoom(), zoom = Math.min(MAX_ZOOM, z0 + Math.log2(factor)), k = 2 ** (z0 - zoom), c = map.getCenter()
+        const center = new maplibregl.LngLat(meta.centro.lng + (c.lng - meta.centro.lng) * k, meta.centro.lat + (c.lat - meta.centro.lat) * k)
+        const piso = map.queryTerrainElevation(center) ?? map.getCenterElevation(), vista = { zoom }
+        if (k < 1) alza = Math.max(0, meta.alto + (map.getCenterElevation() - meta.alto) * k - piso)
+        else cerca(vista, z0)
+        saltar({ center, zoom, alza })
+      }
+      map.getCanvasContainer().addEventListener('wheel', e => {
+        if (andando() || map.getZoom() < CERCANO || !relieve) return
+        const z = map.getZoom(), d = e.deltaY * (e.deltaMode === 1 ? 40 : 1), f = 2 ** Math.max(-.6, Math.min(.6, -d / 320))
+        if (f < 1 && z + Math.log2(f) < CERCANO) return // back to the map's own zoom
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        detener()
+        const r = map.getContainer().getBoundingClientRect(), ahora = performance.now()
+        acercar([e.clientX - r.left, e.clientY - r.top], f, ahora - metaEn > 250)
+        metaEn = ahora
+      }, { capture: true, passive: false })
+      // same height over the ground while dragging, turning or pinching
+      const alPellizco = vista => {
+        if (andando() || vuelo || (!alza && !pellizco)) return {}
+        const piso = map.queryTerrainElevation(vista.center)
+        if (piso === null) return {}
+        if (pellizco) {
+          if (vista.zoom > pellizco.zoom && vista.zoom > CERCANO) alza = Math.max(0, pellizco.alto + (pellizco.y - pellizco.alto) * 2 ** (pellizco.zoom - vista.zoom) - piso)
+          else cerca(vista, pellizco.zoom)
+        } else cerca(vista, vista.zoom)
+        return { elevation: piso + alza }
+      }
+      let pellizco = null
+      map.transformCameraUpdate = alPellizco
+      map.getCanvasContainer().addEventListener('touchstart', e => {
+        if (e.touches.length !== 2 || andando() || map.getZoom() < CERCANO - 1) return
+        const r = map.getContainer().getBoundingClientRect(), [a, b] = e.touches
+        const s = apuntar([(a.clientX + b.clientX) / 2 - r.left, (a.clientY + b.clientY) / 2 - r.top])
+        map.setCenterClampedToGround(false)
+        pellizco = { zoom: map.getZoom(), alto: s.alto, y: map.getCenterElevation() }
+      }, { capture: true, passive: true })
+      for (const t of ['touchend', 'touchcancel']) addEventListener(t, () => { pellizco = null }, { passive: true })
+      map.on('moveend', () => { if (!andando() && !alza && !vuelo && !pellizco && !map.getCenterClampedToGround()) map.setCenterClampedToGround(true) })
       // jumpTo looks the ground up at a fractional zoom, gets 0 m and requests no tiles, so it needs the height
-      const saltar = vista => map.jumpTo({ ...vista, elevation: map.queryTerrainElevation(vista.center) ?? map.getCenterElevation() })
+      const saltar = ({ alza: sube = 0, ...vista }) => { alza = sube; const y = map.queryTerrainElevation(vista.center); map.setCenterClampedToGround(!sube); map.jumpTo({ ...vista, elevation: y === null ? map.getCenterElevation() : y + sube }) }
       const detener = () => { cancelAnimationFrame(vuelo); vuelo = 0 }
       const volar = destino => {
         if (!relieve) { pendiente = destino; return }
         detener()
         map.stop()
         const a = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()), b = maplibregl.MercatorCoordinate.fromLngLat(destino.center)
-        const z0 = map.getZoom(), z1 = destino.zoom, p0 = map.getPitch(), p1 = destino.pitch ?? p0, b0 = map.getBearing(), giro = ((destino.bearing ?? b0) - b0 + 540) % 360 - 180
+        const alza0 = alza, z0 = map.getZoom(), z1 = destino.zoom, p0 = map.getPitch(), p1 = destino.pitch ?? p0, b0 = map.getBearing(), giro = ((destino.bearing ?? b0) - b0 + 540) % 360 - 180
         const caja = map.getContainer(), w0 = Math.max(caja.clientWidth, caja.clientHeight), w1 = w0 / 2 ** (z1 - z0), u1 = Math.hypot(b.x - a.x, b.y - a.y) * 512 * 2 ** z0, R = 1.42
         const r = k => { const q = (w1 * w1 - w0 * w0 + (k ? -1 : 1) * R ** 4 * u1 * u1) / (2 * (k ? w1 : w0) * R * R * u1); return Math.log(Math.sqrt(q * q + 1) - q) }
         const recto = u1 < 1, r0 = recto ? 0 : r(0), S = recto ? Math.abs(Math.log(w1 / w0)) / R : (r(1) - r0) / R
@@ -477,14 +548,16 @@
           const w = recto ? Math.exp((w1 < w0 ? -1 : 1) * R * s) : Math.cosh(r0) / Math.cosh(r0 + R * s)
           const u = recto ? k : w0 * ((Math.cosh(r0) * Math.tanh(r0 + R * s) - Math.sinh(r0)) / (R * R)) / u1
           const fin = t === 1, c = new maplibregl.MercatorCoordinate(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u)
-          saltar({ center: fin ? destino.center : c.toLngLat(), zoom: fin ? z1 : z0 - Math.log2(w), pitch: p0 + (p1 - p0) * k, bearing: b0 + giro * k })
+          saltar({ center: fin ? destino.center : c.toLngLat(), zoom: fin ? z1 : z0 - Math.log2(w), pitch: p0 + (p1 - p0) * k, bearing: b0 + giro * k, alza: alza0 + ((destino.alza ?? 0) - alza0) * k })
           vuelo = fin ? 0 : requestAnimationFrame(paso)
         }
         paso(inicio)
       }
       for (const tipo of ['mousedown', 'wheel', 'touchstart']) map.getContainer().addEventListener(tipo, detener, { capture: true, passive: true })
       map.once('load', () => { relieve = true; if (pendiente) volar(pendiente) })
-      setTimeout(listo, 6000)
+      setTimeout(listo, 4000)
+      // a low camera sees very far: what is far away comes from coarser tiles, and few of them
+      map.on('style.load', () => { for (const s of ['terrain', 'morelos', 'vias']) map.setSourceTileLodParams(ligero ? 12 : 10, ligero ? 1 : 1.6, s) })
       map.on('style.load', () => map.setSky({
         'sky-color': '#8ec3ee', 'horizon-color': '#f3e3c8', 'fog-color': '#e9dfcc',
         'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .85,
@@ -527,6 +600,13 @@
         }
       }
       let ciudad, modo
+      // while the view is being dragged nothing covers it: labels, cards and help step aside
+      const lona = map.getCanvasContainer()
+      let desde = null
+      lona.addEventListener('pointerdown', e => { desde = [e.clientX, e.clientY] })
+      addEventListener('pointermove', e => { if (desde && Math.hypot(e.clientX - desde[0], e.clientY - desde[1]) > 4) document.body.classList.add('arrastrando') })
+      for (const t of ['pointerup', 'pointercancel', 'blur']) addEventListener(t, () => { desde = null; document.body.classList.remove('arrastrando') })
+      map.getContainer().addEventListener('contextmenu', e => e.preventDefault())
       map.on('click', e => {
         const toque = ciudad?.tocar(e.point)
         if (toque?.personaje) return modo.hablar(toque.personaje)
@@ -547,10 +627,10 @@
       const fichaMonumento = (m, en = m.centro) => renderPopup({ kind: 'landmark', lngLat: en, landmark: m })
       const irA = m => {
         // the landmark fills about 45 % of the view: 74,000 / 2^zoom is metres per pixel at this latitude
-        const zoom = Math.min(20, Math.log2(map.getContainer().clientHeight * .45 * 74000 / (m.vista ?? Math.max(m.radio * 2, m.alto * 2, 14))))
+        const zoom = Math.min(21.5, Math.log2(map.getContainer().clientHeight * .45 * 74000 / (m.vista ?? Math.max(m.radio * 2, m.alto * 2, 14))))
         popup.remove()
         if (innerWidth <= 700) plegar(true)
-        volar({ center: m.centro, zoom, pitch: 66, bearing: m.rumbo })
+        volar({ center: m.centro, zoom, pitch: 66, bearing: m.rumbo, alza: zoom > CERCANO ? m.alto * .4 : 0 })
       }
       fetch('./monumentos/indice.json').then(r => r.json()).then(monumentos => {
         for (const m of monumentos) {
@@ -640,6 +720,9 @@
       import('./ciudad.js').then(async m => {
         ciudad = m
         import('./letreros.js')
+        // walking and its people come after the first blocks
+        const espera = performance.now()
+        while (!m.teselas.size && performance.now() - espera < 5000) await new Promise(r => setTimeout(r, 200))
         modo = await import('./libre.js')
         calle.disabled = false
         calle.onclick = () => modo.entrar()

@@ -102,7 +102,7 @@ matEdificio.onBeforeCompile = shader => {
 // attributes used by the shadow pass are only positions, so the default depth material is enough
 
 // Landmarks: stone joints, tiles and weathering follow the _PANEL tag of each surface
-const PATRON = { mamposteria: 1, 'piedra-oscura': 1, tezontle: 2, cantera: 2, 'cantera-gris': 2, teja: 3, agua: 5, vidrio: 6, concreto: 7, vano: 8, dorado: 9, bronce: 9, herreria: 9, verde: 10, mampuesto: 1, 'mampuesto-ruina': 1, 'mampuesto-encalado': 1, empedrado: 1, sillar: 2, escalon: 2, estela: 4, relieve: 4, encalado: 4, 'piso-antiguo': 4, hierba: 11, sendero: 12 }
+const PATRON = { mamposteria: 1, 'piedra-oscura': 1, tezontle: 2, 'tezontle-oscuro': 2, cantera: 2, 'cantera-gris': 2, teja: 3, agua: 5, vidrio: 6, concreto: 7, vano: 8, dorado: 9, bronce: 9, 'bronce-pardo': 9, 'bronce-verde': 9, 'basalto-labrado': 13, 'cantera-verde': 4, herreria: 9, verde: 10, mampuesto: 1, 'mampuesto-ruina': 1, 'mampuesto-encalado': 1, empedrado: 1, sillar: 2, escalon: 2, basalto: 1, 'empedrado-basalto': 1, 'escalon-basalto': 2, estela: 4, relieve: 4, encalado: 4, 'piso-antiguo': 4, hierba: 11, sendero: 12 }
 const MATERIALES = 48, paleta = Array.from({ length: MATERIALES }, () => new THREE.Vector4(1, 1, 1, 0)), indicePaleta = new Map()
 const matMonumento = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })
 matMonumento.onBeforeCompile = shader => {
@@ -147,7 +147,13 @@ matMonumento.onBeforeCompile = shader => {
   } else if (vPatron < 7.5 && vPatron > 6.5) {
     tono = 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.03 + px, abs(fract(q.y / 0.6) - 0.5) * 0.6)) * (1.0 - smoothstep(0.1, 0.5, px));
   }
-  if (vPatron > 11.5) tono = 0.9 + 0.16 * nube(q * 0.7) + 0.12 * (azar(floor(q * 9.0)) - 0.5) * (1.0 - smoothstep(0.03, 0.12, px));
+  if (vPatron > 12.5) {
+    // carved out of large blocks: level courses, joints around the axis of the figure
+    float hilada = vLocal.y / 0.46, g = floor(hilada), giro = atan(vLocal.x, vLocal.z) * 1.6 + 0.5 * mod(g, 2.0) + 0.27;
+    float j = min(abs(fract(hilada) - 0.5) * 0.46, plano ? 9.0 : abs(fract(giro) - 0.5) * max(length(vLocal.xz), 0.2) / 1.6);
+    float junta = 1.0 - smoothstep(0.003, 0.009 + px, j);
+    tono = (1.0 + (vLocal.y > 6.9 ? 0.12 : 0.34) * junta * (1.0 - smoothstep(0.02, 0.1, px))) * (0.86 + 0.16 * azar(vec2(floor(giro), g)) + 0.3 * nube(vLocal.xy * 3.1 + vLocal.z * 2.3)) + 0.2 * (azar(floor(vLocal.xy * 90.0) + floor(vLocal.z * 90.0)) - 0.5) * (1.0 - smoothstep(0.004, 0.02, px));
+  } else if (vPatron > 11.5) tono = 0.9 + 0.16 * nube(q * 0.7) + 0.12 * (azar(floor(q * 9.0)) - 0.5) * (1.0 - smoothstep(0.03, 0.12, px));
   else if (vPatron > 10.5) {
     // meadow: green and dry patches, blades close by, bare earth on the steep cuts
     float seco = smoothstep(0.35, 0.8, 0.6 * nube(vLocal.xz * 0.05 + 3.0) + 0.4 * nube(vLocal.xz * 0.31));
@@ -155,6 +161,8 @@ matMonumento.onBeforeCompile = shader => {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.28, 0.18), 0.55 * smoothstep(0.86, 0.6, nl.y));
     tono = 0.88 + 0.22 * nube(q * 2.7) + 0.34 * (nube(q * vec2(17.0, 11.0)) * 0.6 + nube(q * 41.0) * 0.4 - 0.5) * (1.0 - smoothstep(0.02, 0.08, px));
   } else if (vPatron > 9.5) tono = 0.75 + 0.5 * nube(vec2(q.x * 9.0 + vLocal.z * 7.0, q.y * 9.0));
+  // bronze and iron: worn and paler where the rain falls, dark in the folds
+  if (abs(vPatron - 9.0) < 0.5) tono = (0.74 + 0.42 * max(nl.y, 0.0) + 0.3 * (nube(vLocal.xz * 5.0 + vLocal.y * 3.0) - 0.4)) * mix(0.8, 1.15, vAire);
   if (vPatron < 4.5) {
     tono *= 0.9 + 0.18 * nube(q * 0.3 + 7.0);
     if (!plano) tono *= mix(0.8, 1.0, smoothstep(0.0, 1.6, vLocal.y)) * (1.0 - 0.14 * nube(vec2(q.x * 1.4, q.y * 0.14)));
@@ -174,6 +182,10 @@ matMonumento.onBeforeCompile = shader => {
     float det = dot(dx, r1);
     vec3 grad = sign(det) * (dFdx(relieve) * r1 + dFdy(relieve) * r2);
     normal = normalize(abs(det) * normal - grad);
+    // polished edges catch the sky
+    float roce = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+    if (abs(vPatron - 9.0) < 0.5) luzPropia += (diffuseColor.rgb + 0.04) * (0.06 + 1.3 * roce * roce * roce) * vAire * (1.0 - 0.75 * uLuces);
+    else if (vPatron > 12.5) luzPropia += diffuseColor.rgb * (0.06 + 0.7 * roce * roce) * vAire * (1.0 - 0.75 * uLuces);
   }`)
 }
 
@@ -303,6 +315,10 @@ obrero.postMessage({ inicio: {
 const teselas = new Map(), pedidas = new Set(), falladas = new Map()
 
 obrero.onmessage = ({ data }) => {
+  if (data.rango) {
+    window.leerRango(data.url, data.inicio, data.largo).then(dato => obrero.postMessage({ rango: data.rango, dato }), e => obrero.postMessage({ rango: data.rango, error: String(e) }))
+    return
+  }
   pedidas.delete(data.clave)
   if (data.error) { console.warn('city tile', data.clave, data.error); falladas.set(data.clave, performance.now()); return }
   const grupo = new THREE.Group()
@@ -346,6 +362,7 @@ obrero.onmessage = ({ data }) => {
   teselas.set(data.clave, { clave: data.clave, puente, cubiertas: data.puente.cubiertas, grupo, jardin, plantas: data.plantas, centro, lado: data.lado, arboles: data.arboles, matas: data.matas, rutas: data.rutas, alturas: data.alturas, x: data.x, y: data.y })
   colocar(teselas.get(data.clave))
   escena.add(grupo)
+  if (llegada === Infinity) llegada = performance.now()
   elegir()
   map.triggerRepaint()
 }
@@ -520,9 +537,10 @@ function nivelDe(m, d) {
   if (!m.puesto || map.getZoom() < 16) return 0
   const { x, y, z } = m.malla.position
   lugar.set(x, y + (m.info.zona ?? 0) + m.info.alto / 2, z, 1).applyMatrix4(camara.projectionMatrix)
-  if (comun.uPaseo.value > 0.5 && d < 60 + m.info.radio) return 1
+  const estatua = m.info.vista < 20 // folds and faces only show from nearby
+  if (comun.uPaseo.value > 0.5 && d < (estatua ? 35 : 60 + m.info.radio)) return 1
   const px = comun.uFoco.value / Math.max(4, Math.abs(lugar.w) / metro - m.info.radio)
-  return px > (ligero ? 3.2 : 2.3) * (m.nivel === 1 ? 0.75 : 1) ? 1 : 0
+  return px > (ligero ? 3.2 : 2.3) * (estatua ? 3.5 : 1) * (m.nivel === 1 ? 0.75 : 1) ? 1 : 0
 }
 
 // ---------- trees ----------
@@ -767,7 +785,7 @@ piso.visible = false
 escena.add(piso)
 let sombraSucia = true, sombraEn = null
 function sombrear(cx, cz) {
-  const zoom = map.getZoom(), R = zoom >= 21 ? 85 : zoom >= 17.2 ? 190 : zoom >= 16.2 ? 340 : 620
+  const zoom = map.getZoom(), R = zoom >= 22.3 ? 32 : zoom >= 21 ? 85 : zoom >= 17.2 ? 190 : zoom >= 16.2 ? 340 : 620
   if (!sombraSucia && sombraEn && sombraEn.R === R && Math.hypot(sombraEn.x - cx, sombraEn.z - cz) < R * 0.3) return
   const y = suelo(cx, cz)
   if (y === null) return
@@ -826,10 +844,12 @@ function elegir() {
     t.grupo.children.forEach(q => q.geometry.dispose())
     teselas.delete(k)
   }
-  const [cx, cz] = aEscena(m)
-  for (const q of monumentos) {
-    const [x, z] = aEscena(merc(q.info.centro)), d = Math.hypot(x - cx, z - cz)
-    if (d < 4000) {
+  // landmarks arrive nearest first; the far ones wait until the first blocks are in place
+  const [cx, cz] = aEscena(m), alcance = !teselas.size ? 0 : performance.now() - llegada < 2500 ? 600 : ligero ? 2200 : 4000
+  if (alcance === 600 && !luego) luego = setTimeout(elegir, 2600)
+  const cerca = monumentos.map(q => { const [x, z] = aEscena(merc(q.info.centro)); return [q, Math.hypot(x - cx, z - cz)] }).sort((a, b) => a[1] - b[1])
+  for (const [q, d] of cerca) {
+    if (d < alcance + q.info.radio) {
       if (q.info.zona) cargarZona(zonas.find(k => k.info === q.info))
       cargarMonumento(q, nivelDe(q, d))
     }
@@ -844,7 +864,7 @@ function elegir() {
   sombraSucia = true
   map.triggerRepaint()
 }
-let sembrado = {}
+let sembrado = {}, llegada = Infinity, luego = 0
 
 // ---------- map layer ----------
 const mueve = document.querySelector('#movimiento'), giro = new THREE.Matrix4().makeRotationX(Math.PI / 2), base = new THREE.Matrix4()
@@ -910,6 +930,26 @@ function iluminar(a) {
   map.triggerRepaint()
 }
 
+// With the camera low, a phone does not draw what the haze already covers: whole blocks, their bridges and gardens
+const esquina = new THREE.Vector3()
+function recortar(edificios) {
+  const p = map.getPitch(), k = Math.min(1, Math.max(0, (p - 45) / 25))
+  if (comun.uPaseo.value < 0.5) comun.uLejos.value.set(3.2 - (ligero ? 1.3 : 0.5) * k, 8 - (ligero ? 3.6 : 1.5) * k)
+  // very close up the haze would start a few metres away: it never comes nearer than a couple of blocks
+  if (comun.uPaseo.value < 0.5) {
+    const m = metro / comun.uFoco.value
+    comun.uLejos.value.set(Math.max(comun.uLejos.value.x, (ligero ? 90 : 130) * m), Math.max(comun.uLejos.value.y, (ligero ? 220 : 340) * m))
+  }
+  const ver = comun.uPaseo.value > 0.5 ? Infinity : comun.uLejos.value.y * comun.uFoco.value / metro
+  esquina.set(0, 0, -1).applyMatrix4(camara.projectionMatrixInverse)
+  for (const t of teselas.values()) {
+    const m = t.lado * t.escala / 2, dx = Math.max(0, Math.abs(t.grupo.position.x - esquina.x) - m), dz = Math.max(0, Math.abs(t.grupo.position.z - esquina.z) - m)
+    t.lejos = Math.hypot(dx, dz) > ver * 1.1
+    t.grupo.visible = edificios && !t.lejos
+    t.puente.visible = !t.lejos
+  }
+}
+
 const capa = {
   id: 'volumen-ciudad', type: 'custom', renderingMode: '3d',
   onAdd: preparar,
@@ -918,11 +958,11 @@ const capa = {
     // the panel switches the plain map layers; the city follows them
     const edificios = visible('volumen'), verde = visible('verde')
     if (edificios !== antesEdificios || verde !== antesVerde) { antesEdificios = edificios; antesVerde = verde; sombraSucia = true }
-    for (const t of teselas.values()) t.grupo.visible = edificios
+    recortar(edificios)
     for (const q of monumentos) if (q.malla) q.malla.visible = edificios && q.puesto
     for (const a of arboles) a.visible = verde
     arboles[2].visible = verde && map.getZoom() >= 16.3 // hedges are too small to see before
-    for (const t of teselas.values()) if (t.jardin) t.jardin.visible = verde
+    for (const t of teselas.values()) if (t.jardin) t.jardin.visible = verde && !t.lejos
     const ahora = performance.now(), activo = mueve.checked && map.getZoom() >= 16 && teselas.size
     trafico.malla.visible = map.getZoom() >= 16
     haces.visible = trafico.malla.visible && comun.uLuces.value > 0.01
@@ -967,13 +1007,24 @@ const ajustar = () => {
 mueve.addEventListener('change', () => map.triggerRepaint())
 document.addEventListener('visibilitychange', () => { if (!document.hidden) map.triggerRepaint() })
 
-// ray through a screen point: which building or landmark is under it
-export function tocar({ x, y }) {
-  if (!pintor || map.getZoom() < ZOOM_CIUDAD || !visible('volumen')) return null
+function apuntar({ x, y }) {
   const c = map.getContainer(), nx = x / c.clientWidth * 2 - 1, ny = 1 - y / c.clientHeight * 2
   const a = new THREE.Vector3(nx, ny, -1).applyMatrix4(camara.projectionMatrixInverse), b = new THREE.Vector3(nx, ny, 1).applyMatrix4(camara.projectionMatrixInverse)
   const rayo = new THREE.Raycaster(a, b.sub(a).normalize())
   const golpe = rayo.intersectObjects([...monumentos.map(m => m.malla).filter(m => m?.visible), ...[...teselas.values()].flatMap(t => t.grupo.children)], false)[0]
+  return { golpe, rayo }
+}
+// the place on a building or landmark under a screen point, to move closer to it
+export function sitioDe(punto) {
+  const golpe = pintor && map.getZoom() >= ZOOM_CIUDAD && visible('volumen') && apuntar(punto).golpe
+  if (!golpe) return null
+  const { x, y, z } = golpe.point, m = new maplibregl.MercatorCoordinate(ancla.x + x * unidad, ancla.y + z * unidad)
+  return { centro: m.toLngLat(), alto: y }
+}
+// ray through a screen point: which building or landmark is under it
+export function tocar(punto) {
+  if (!pintor || map.getZoom() < ZOOM_CIUDAD || !visible('volumen')) return null
+  const { golpe, rayo } = apuntar(punto)
   const gente = rayo.intersectObjects([...tocables].filter(g => g.visible), true)[0]
   if (gente && !(golpe?.distance < gente.distance)) {
     let g = gente.object

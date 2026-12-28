@@ -9,10 +9,20 @@ import { relieve as relieveDe } from './relieve/teselas.js'
 const Z = 14, EXT = 4096, TROZOS = 4, HONDO = 6, CIRC = 40075016.686
 let mapa, vias, limpia, colores, jardines, puentes
 
+// the page downloads for both, see datos.js
+const esperan = new Map()
+let turno = 0
+const archivo = url => new PMTiles({ getKey: () => url, getBytes: (inicio, largo) => new Promise((si, no) => { esperan.set(++turno, [si, no]); postMessage({ rango: turno, url, inicio, largo }) }) })
+
 onmessage = async ({ data }) => {
+  if (data.rango) {
+    const [si, no] = esperan.get(data.rango)
+    esperan.delete(data.rango)
+    return data.error ? no(new Error(data.error)) : si(data.dato)
+  }
   if (data.inicio) {
-    mapa = new PMTiles(data.inicio.pmtiles)
-    vias = new PMTiles(data.inicio.vias)
+    mapa = archivo(data.inicio.pmtiles)
+    vias = archivo(data.inicio.vias)
     ;({ limpia, colores } = data.inicio)
     // raised streets, see scripts/vias/generar.mjs: [width dm, lanes, one way, rank, footbridge, flags per piece, lng lat steps, heights dm]
     puentes = fetch(data.inicio.puentes).then(r => r.ok ? r.json() : []).catch(() => []).then(l => l.map(([w, n, o, r, pie, marcas, plano, y]) => {
@@ -160,9 +170,19 @@ async function tesela(tx, ty) {
   const huellas = [], solidos = { pts: [], ini: [], alto: [] }
   // plan of everything that stops a walker, in tile metres
   const solido = (r, H) => { solidos.ini.push(solidos.pts.length / 2); solidos.alto.push(H); for (const p of r) solidos.pts.push(X(p.x), X(p.y)) }
+  // the source lists some buildings twice: the same outline is drawn only once
+  const planos = new Map()
+  const repetido = r => {
+    const xs = r.map(p => p.x), ys = r.map(p => p.y), c = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), Math.abs(area2(r))], i = Math.round(c[0] / 8), j = Math.round(c[1] / 8)
+    for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) if (planos.get((i + u) * 1e4 + j + v)?.some(q => q.every((w, k) => Math.abs(w - c[k]) <= (k < 4 ? 2 : 0.04 * w)))) return true
+    const k = i * 1e4 + j
+    planos.set(k, [...planos.get(k) ?? [], c])
+    return false
+  }
   capa('edificios', f => {
     const p = f.properties, tinte = p.tipo !== 'culto' && colores[p.tipo] && rgb(colores[p.tipo])
     for (const a of poligonos(f)) {
+      if (repetido(a[0])) continue
       huellas.push(a[0])
       if (!quitar.some(q => dentro((a[0][0].x + a[0][a[0].length >> 1].x) / 2, (a[0][0].y + a[0][a[0].length >> 1].y) / 2, q))) solido(a[0], p.height)
       // booths and sheds carry the generic estimate of a whole house, which made them look like towers

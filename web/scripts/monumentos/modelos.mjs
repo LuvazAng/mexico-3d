@@ -4,6 +4,9 @@
 import { serie } from './kit.mjs'
 
 const rect = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
+const octagono = r => Array.from({ length: 8 }, (_, i) => { const q = (i + 0.5) * Math.PI / 4; return [r / Math.cos(Math.PI / 8) * Math.cos(q), r / Math.cos(Math.PI / 8) * Math.sin(q)] })
+// rectangle with round ends: half length, half width
+const estadio = (a, b, n) => [1, -1].flatMap(s => Array.from({ length: n + 1 }, (_, i) => { const q = -Math.PI / 2 + i / n * Math.PI; return [s * (a - b + b * Math.cos(q)), s * b * Math.sin(q)] }))
 const largo = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1])
 
 export const MODELOS = [
@@ -303,10 +306,10 @@ export const MODELOS = [
   {
     id: 'palacio-de-gobierno', mira: 95, name: 'Palacio de Gobierno de Morelos', ref: [-99.234925, 18.921776],
     fotos: ['Palacio de gobierno de Cuernavaca.jpg', 'Palacio de gobierno en Cuernavaca.jpg', 'Palacio de Armas.jpg'],
-    nota: 'Tres niveles de cantera y tezontle con portal en planta baja y campana en el remate.',
+    nota: 'Tres niveles de cantera y tezontle con portal, escudo del estado y campana en el remate escalonado. Fachada a la plaza corregida sobre fotografías; los balcones de los otros lados son una aproximación.',
     limpia: [[[-24, -34], [14.5, -38.5], [24, 34], [-16, 38.5]]],
     hacer(m) {
-      const T = 'tezontle', C = 'cantera', H = 14
+      const T = 'tezontle-oscuro', C = 'cantera', H = 14
       const P = [[-23.2, -33.1], [13.8, -37.5], [23.2, 33], [-15, 37.5]]
       const patio = [[[-8.8, -22.9], [2.4, -24.2], [3.7, -12.8], [-7.6, -11.6]], [[-4.8, 9.8], [6.4, 8.6], [7.7, 20], [-3.6, 21.2]]]
       const vanos = {}
@@ -314,8 +317,8 @@ export const MODELOS = [
         const b = P[(i + 1) % 4], L = largo(a, b), n = Math.round(L / 4.7)
         vanos[i] = serie(n, L, (u, k) => [
           { u, v: 0, w: 3.5, h: 4.5, t: 'a', f: 'vano', m: m.fino ? C : undefined, g: 0.32, s: 0.14, d: 2.6 },
-          { u, v: 5.9, w: 1.7, h: 2.9, f: 'vidrio', m: m.fino ? C : undefined, g: 0.35, s: 0.14, reja: 'herreria' },
-          ...(i === 1 && k === (n - 1) / 2 ? [] : [-0.85, 0.85].map(q => ({ u: u + q, v: 10.1, w: 1.25, h: 2.3, t: m.fino ? 'a' : 'r', f: 'vidrio', m: m.fino ? C : undefined, g: 0.2, s: 0.12, reja: 'herreria' }))),
+          { u, v: 5.75, w: i === 1 && Math.abs(k - (n - 1) / 2) < 2 ? 2.2 : 1.6, h: 2.75, f: 'vidrio', m: m.fino ? C : undefined, g: 0.35, s: 0.14, reja: 'herreria' },
+          ...([-0.85, 0.85].map(q => ({ u: u + q, v: 10.1, w: 1.25, h: 2.3, t: m.fino ? 'a' : 'r', f: 'vidrio', m: m.fino ? C : undefined, g: 0.2, s: 0.12, reja: 'herreria' }))),
         ])
       })
       m.edificio(T, P, H, { pretil: 0.9, patios: patio, vanos })
@@ -331,21 +334,23 @@ export const MODELOS = [
         }
         for (let k = 0; k < n; k++) {
           const u = (k + 0.5) * L / n
-          if (m.fino) m.tira(C, b, a, u - 1.35, u + 1.35, 5.7, 5.85, 0.75)
-          const q = d => [b[0] + (a[0] - b[0]) / L * d - (a[1] - b[1]) / L * 0.7, b[1] + (a[1] - b[1]) / L * d + (a[0] - b[0]) / L * 0.7]
-          if (m.fino) m.baranda('herreria', q(u - 1.3), q(u + 1.3), 5.85, 0.95, 0.22)
+          // balconies: one long over the three middle bays of the plaza front, single ones beside it and at the corners
+          const medio = i === 1 ? Math.abs(k - (n - 1) / 2) : 9
+          if (medio > 2 && k > 0 && k < n - 1) continue
+          if (medio === 1) continue
+          const r = medio === 0 ? 1.5 * L / n - 0.35 : 1.35
+          if (m.fino) m.tira(C, b, a, u - r, u + r, 5.55, 5.72, 0.75)
+          const q = d => [b[0] + (a[0] - b[0]) / L * (u + d) - (a[1] - b[1]) / L * 0.7, b[1] + (a[1] - b[1]) / L * (u + d) + (a[0] - b[0]) / L * 0.7]
+          if (m.fino) m.baranda('herreria', q(-r + 0.05), q(r - 0.05), 5.72, 0.95, 0.16)
         }
       })
       // bell gable and coat of arms over the main door, facing the plaza
       const [a, b] = [P[2], P[1]], L = largo(a, b), c = L / 2
-      m.muro(T, a, b, 14, 15, [{ u: c, v: 1.1, w: 1.9, h: 2.4, t: 'a', f: null, m: C, g: 0.3, s: 0.15 }], { grueso: 1, perfil: [[c - 4.2, 14], [c + 4.2, 14], [c + 4.2, 14.8], [c + 3.2, 15.2], [c + 2.6, 16.6], [c + 1.9, 17.3], [c + 1.2, 18.5], [c, 19], [c - 1.2, 18.5], [c - 1.9, 17.3], [c - 2.6, 16.6], [c - 3.2, 15.2], [c - 4.2, 14.8]] })
+      m.muro(T, a, b, 14, 15, [{ u: c, v: 1.1, w: 1.9, h: 2.4, t: 'a', f: null, m: C, g: 0.3, s: 0.15 }], { grueso: 1, perfil: [[c - 4.4, 14], [c + 4.4, 14], [c + 4.4, 14.6], [c + 3.9, 15.1], [c + 3.6, 16.3], [c + 2.9, 16.7], [c + 2.5, 17.3], [c + 1.9, 17.8], [c + 1.35, 18.2], [c + 1.2, 18.7], [c + 0.6, 19.1], [c, 19.2], [c - 0.6, 19.1], [c - 1.2, 18.7], [c - 1.35, 18.2], [c - 1.9, 17.8], [c - 2.5, 17.3], [c - 2.9, 16.7], [c - 3.6, 16.3], [c - 3.9, 15.1], [c - 4.4, 14.6]] })
       const q = (u, d) => [a[0] + (b[0] - a[0]) / L * u + (b[1] - a[1]) / L * d, a[1] + (b[1] - a[1]) / L * u - (b[0] - a[0]) / L * d]
-      m.torno('bronce', ...q(c, 0.5), [[0.72, 15.4], [0.5, 16], [0.35, 16.7], [0, 17]], 12)
-      m.torno(C, ...q(c, 0.5), [[0.12, 18.9], [0.2, 19.3], [0, 19.7]], 6)
-      m.tira(C, a, b, c - 1.25, c + 1.25, 9.9, 12.9, 0.2)
-      m.tira('azul', a, b, c - 0.95, c + 0.95, 10.4, 12.6, 0.28)
-      m.tira('dorado', a, b, c - 0.95, c + 0.95, 10.2, 10.6, 0.32)
-      m.tira('crema', a, b, c - 0.35, c + 0.35, 10.9, 12.3, 0.34)
+      m.torno('bronce', ...q(c, 0.5), [[0.62, 15.3], [0.44, 15.8], [0.32, 16.3], [0, 16.5]], 12)
+      m.torno(C, ...q(c, 0.5), [[0.16, 19.1], [0.22, 19.45], [0, 19.9]], 6)
+      if (!m.base) { m.tira('rosa', a, b, c - 1.25, c + 1.25, 9.6, 13, 0.35); m.tira('azul', a, b, c - 0.9, c + 0.9, 10.1, 12.6, 0.4); m.tira('verde', a, b, c - 0.3, c + 0.3, 10.7, 12.1, 0.44) }
       // white canopies over the courtyards
       for (const h of patio) {
         m.piramide('blanco', h, 13.3, 15.6)
@@ -503,28 +508,60 @@ export const MODELOS = [
       })
     },
   },
+  // statues: Blender builds pedestal and figure (detallar.py, scripts/estatuas); here only their light version
   {
-    id: 'monumento-carlos-pacheco', mira: 250, name: 'Monumento a Carlos Pacheco', ref: [-99.23383, 18.92124],
-    fotos: ['Palacio de Cortés Cuernavaca - 5.jpg'],
-    nota: 'Pedestal blanco frente al Palacio de Cortés.',
-    limpia: [rect(-3, -3, 3, 3)],
+    id: 'monumento-a-zapata', mira: 270, vista: 8, name: 'Monumento a Emiliano Zapata', ref: [-99.23396, 18.9218166],
+    fotos: ['Zapata en Cuernavaca.jpg', 'Cuernavaca115.jpg'],
+    nota: 'Escultura ecuestre en bronce de Carlos Kunte y Estela Ubando (1979, según OpenStreetMap), en la Plaza de Armas. Pose y pedestal medidos sobre una fotografía; el lado que no se ve en ella es una aproximación y el rumbo se dedujo de otra foto a contraluz.',
+    limpia: [rect(-2, -3, 2, 3)],
     hacer(m) {
-      m.prisma('mamposteria', rect(-2.4, -2.4, 2.4, 2.4), 0, 0.5)
-      const R = rect(-2.2, -2.2, 2.2, 2.2)
-      R.forEach((a, i) => m.baranda('herreria', a, R[(i + 1) % 4], 0.5, 0.9, 0.25))
-      for (const [r, y0, y1] of [[1.5, 0.5, 1.1], [1.25, 1.1, 1.6], [0.95, 1.6, 3.2], [1.15, 3.2, 3.5], [0.75, 3.5, 5], [0.95, 5, 5.3]]) m.prisma('blanco', rect(-r, -r, r, r), y0, y1, { base: true })
-      m.figura('bronce', 0, 5.3, 0, 2.5, Math.PI / 2)
+      m.en(0, 0, 0, Math.PI / 2, () => {
+        if (!m.base) for (const [d, y0, y1] of [[0, 0, 1.68], [0.12, 1.68, 1.95]]) m.prisma('cantera-verde', estadio(1.99 + d, 0.86 + d, 5), y0, y1, { base: y0 > 0 })
+        m.escultura('zapata', 'bronce-pardo', 0.02, 1.95, 0, 1.15, Math.PI)
+      })
     },
   },
   {
-    id: 'monumento-a-morelos', mira: 260, name: 'Monumento a José María Morelos', ref: [-99.2336, 18.920863],
-    fotos: ['Montaje de Cuernavaca.jpg'],
-    nota: 'Volumen simplificado: no se encontró una fotografía abierta de cuerpo completo.',
-    limpia: [rect(-2, -2, 2, 2)],
+    id: 'monumento-carlos-pacheco', mira: 270, vista: 10, name: 'Monumento a Carlos Pacheco', ref: [-99.23383, 18.92124],
+    fotos: ['Monument General Carlos Pacheco Villalobos in front of the Palace of Cortés in Cuernavaca, Morelos, Mexico.jpg', 'Palacio de Cortés Cuernavaca - 5.jpg'],
+    nota: 'Bronce sobre pedestal de mármol frente al Palacio de Cortés. Proporciones, uniforme e inscripción leídos en fotografía; la espalda de la figura es una aproximación.',
+    limpia: [rect(-3, -3, 3, 3)],
     hacer(m) {
-      m.prisma('cantera-gris', rect(-1.6, -1.6, 1.6, 1.6), 0, 0.5)
-      m.prisma('piedra-oscura', rect(-1.1, -1.1, 1.1, 1.1), 0.5, 1.5, { talud: 0.1 })
-      m.figura('piedra-oscura', 0, 1.5, 0, 4, Math.PI / 2)
+      m.en(0, 0, 0, Math.PI / 2, () => {
+        if (!m.base) {
+          for (const [r, y0, y1] of [[1.62, 0, 0.3], [1.52, 0.3, 1.1], [1.75, 1.1, 1.42], [1.17, 1.42, 2.05], [1.0, 2.05, 2.4], [0.8, 2.4, 4.3], [1.0, 4.3, 4.75]]) m.prisma('blanco', rect(-r, -r, r, r), y0, y1, { base: true })
+          m.prisma('bronce-verde', rect(-0.66, -0.66, 0.66, 0.66), 4.75, 4.87)
+          const R = rect(-2.6, -2.6, 2.6, 2.6)
+          R.forEach((a, i) => m.baranda('herreria', a, R[(i + 1) % 4], 0, 1, 0.3))
+        }
+        m.escultura('pacheco', 'bronce-verde', 0.05, 4.87, 0.05, 1.56)
+      })
+    },
+  },
+  {
+    id: 'monumento-a-morelos', mira: 270, vista: 11, name: 'Monumento a José María Morelos', ref: [-99.2336, 18.920863],
+    fotos: ['StatueMorelosParkCV.JPG', 'Estatua de Morelos.jpg', 'Estatua del General Morelos - panoramio.jpg'],
+    nota: 'El "Morelotes", labrado en bloques de basalto por Juan Olaguíbel. Figura y basamento medidos sobre fotografías; el basamento sigue una foto de su sitio anterior y la espalda es una aproximación.',
+    limpia: [rect(-2.6, -2.6, 2.6, 2.6)],
+    hacer(m) {
+      m.en(0, 0, 0, Math.PI / 2, () => {
+        const B = 'basalto-labrado'
+        if (!m.base) {
+          for (const [r, y0, y1] of [[2.6, 0, 0.2], [2.2, 0.2, 0.42], [1.42, 0.42, 1.38]]) m.prisma(B, octagono(r), y0, y1)
+          m.torno(B, 0, 0, [[1.3, 1.38], [0.95, 1.7], [0.86, 1.95], [1.05, 2.1], [1.02, 2.25], [0.86, 2.4], [0, 2.4]], 12)
+        }
+        m.escultura('morelos', B, 0, 2.4, 0, 3.25)
+      })
+    },
+  },
+  {
+    id: 'monumento-a-humboldt', mira: 180, vista: 5, name: 'Monumento a Alexander von Humboldt', ref: [-99.2367881, 18.9211708],
+    fotos: ['Alexander Von Humboldt Statue.jpg'],
+    nota: 'Bronce de tamaño natural con la rodilla sobre una roca. Pose, ropa y placa leídas en fotografía; la espalda es una aproximación.',
+    limpia: [rect(-0.8, -0.8, 0.8, 0.8)],
+    hacer(m) {
+      if (!m.base) m.prisma('blanco', rect(-0.6, -0.55, 0.6, 0.55), 0, 1.2, { talud: 0.04 })
+      m.escultura('humboldt', 'bronce', 0, 1.2, 0, 1.12)
     },
   },
   {
@@ -600,61 +637,6 @@ export const MODELOS = [
         m.torno('cantera', 0, 0, [[1.1, 0], [1.1, 0.4], [0.7, 0.6], [0.6, 1.6], [0.85, 1.8], [0, 1.8]], 8)
         m.figura('azul', 0, 1.8, 0, 2.3, 0, 'crema')
       })
-    },
-  },
-  {
-    id: 'teopanzolco', mira: 275, cerca: 34, name: 'Zona arqueológica de Teopanzolco', ref: [-99.222047, 18.930419],
-    fotos: ['Teopanzolco (cropped).jpg', 'Teopanzolco1.jpg', 'Teopanzolco Morelos.jpg', 'Escalinata de Piramide de Teopanzolco 2.jpg'],
-    nota: 'Basamento principal con doble escalinata hacia el poniente, sus dos etapas y las plataformas menores.',
-    limpia: [[[-82, -46], [40, -46], [40, 48], [-56, 48], [-56, 25], [-82, 25]]],
-    hacer(m) {
-      const S = 'mamposteria', D = 'piedra-oscura'
-      // outer shell with a trench around the older building
-      const E = rect(-13, -25, 19.3, 25), T = 6.2, e1 = rect(-9.6, -21.6, 15.9, 21.6)
-      const foso = rect(-6.6, -18.4, 13.2, 18.4)
-      m.prisma(S, E, 0, T, { talud: 3.4, techo: null })
-      m.losa(D, e1, T, [foso])
-      foso.forEach((a, i) => { const b = foso[(i + 1) % 4]; m.muro(S, a, b, 1.5, T) })
-      m.losa(D, foso, 1.5)
-      // older building with its twin temples
-      const I = rect(-6.2, -15.5, 11, 15.5)
-      m.prisma(S, I, 1.5, 7.2, { talud: 1.6, techo: D })
-      for (const z of [-7, 7]) {
-        const muroBajo = (x0, z0, x1, z1, h) => m.prisma(S, rect(x0, z0, x1, z1), 7.2, 7.2 + h)
-        muroBajo(-3.6, z - 5.6, 8.6, z - 4.7, 1.7); muroBajo(-3.6, z + 4.7, 8.6, z + 5.6, 1.9); muroBajo(7.7, z - 4.7, 8.6, z + 4.7, 2.2)
-        muroBajo(1.6, z - 4.7, 2.4, z - 1.3, 1.4); muroBajo(1.6, z + 1.3, 2.4, z + 4.7, 1.5)
-        for (const x of [-2.6, 4.6]) for (const k of [-2.4, 2.4]) muroBajo(x - 0.5, z + k - 0.5, x + 0.5, z + k + 0.5, 1.1)
-      }
-      // twin stairs on the west side, one pair per building stage
-      const escalinata = (x0, x1, y0, y1, z0, z1) => {
-        const n = m.fino ? Math.round((y1 - y0) / 0.3) : 8
-        for (let i = 0; i < n; i++) m.prisma(S, rect(x0 + (x1 - x0) * i / n, z0, x1, z1), y0 + (y1 - y0) * i / n, y0 + (y1 - y0) * (i + 1) / n, {})
-      }
-      const alfarda = (x0, x1, y0, y1, z0, z1) => {
-        const p = (x, y, z) => [x, y, z]
-        m.quad(D, p(x0, y0 + 0.5, z0), p(x0, y0 + 0.5, z1), p(x1, y1 + 0.5, z1), p(x1, y1 + 0.5, z0))
-        m.quad(S, p(x0, y0, z0), p(x0, y0, z1), p(x0, y0 + 0.5, z1), p(x0, y0 + 0.5, z0))
-        m.tri(S, p(x0, y0, z1), p(x1, y0, z1), p(x1, y1 + 0.5, z1)); m.tri(S, p(x0, y0, z1), p(x1, y1 + 0.5, z1), p(x0, y0 + 0.5, z1))
-        m.tri(S, p(x1, y0, z0), p(x0, y0, z0), p(x1, y1 + 0.5, z0)); m.tri(S, p(x0, y0, z0), p(x0, y0 + 0.5, z0), p(x1, y1 + 0.5, z0))
-      }
-      for (const s of [-1, 1]) {
-        const [a, b] = s < 0 ? [-14, -2.2] : [2.2, 14]
-        escalinata(-19.3, -9.6, 0, T, a, b)
-        alfarda(-19.6, -9.6, 0, T, a - 1.3, a); alfarda(-19.6, -9.6, 0, T, b, b + 1.3)
-        escalinata(-9.4, -4.6, 1.5, 7.2, a + 1, b - 1)
-        alfarda(-9.5, -4.6, 1.5, 7.2, a + 0.2, a + 1); alfarda(-9.5, -4.6, 1.5, 7.2, b - 1, b - 0.2)
-      }
-      // south platform (Edificio 2) and east platform
-      m.prisma(S, rect(-54, 25, -26, 35.5), 0, 2.4, { talud: 0.8, techo: D })
-      m.prisma(S, rect(-45.5, 35.5, -34.5, 41), 0, 1.4, { talud: 0.4, techo: D })
-      m.prisma(S, rect(-50, 26.5, -30, 33), 2.4, 3.3, { techo: D })
-      m.prisma(S, rect(49, -12.5, 68, 7.5), 0, 1.8, { talud: 0.8, techo: D })
-      m.prisma(S, rect(51, -20, 59.5, 11.5), 0, 1.2, { talud: 0.4, techo: D })
-      m.prisma(S, rect(53, -9, 65, 4.5), 1.8, 3.1, { techo: D })
-      // row of small altars to the west
-      const altares = [[-73.5, -38.5, 5.2, 1], [-73, -26, 5, 0], [-73.5, -13, 4.5, 0], [-72.8, 0, 4.5, 0], [-73.4, 17.5, 4.5, 0]]
-      for (const [x, z, r, redondo] of altares) redondo ? m.torno(S, x, z, [[r, 0], [r - 0.5, 1.4], [0, 1.45]], 20) : m.prisma(S, rect(x - r / 2 - 0.8, z - r, x + r / 2 + 0.8, z + r), 0, 1.3, { talud: 0.35, techo: D })
-      m.torno(S, -73, -58, [[9, 0], [8.2, 1.5], [0, 1.55]], m.fino ? 32 : 16)
     },
   },
   {

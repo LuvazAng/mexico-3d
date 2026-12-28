@@ -62,9 +62,11 @@ El nivel detallado (\`lod1.glb\`) se completa en Blender; sus esculturas, reliev
 ${d.fotos.map(f => `  - ${f}`).join('\n')}
 `)
   indice.push({
-    id: d.id, nombre: d.name, centro: [r(lng), r(lat)], alto, estimada: !d.alturaPublicada, nota: d.nota, rumbo: (d.mira + 180) % 360, radio: d.cerca ?? Math.round(radio),
+    id: d.id, nombre: d.name, centro: [r(lng), r(lat)], alto, estimada: !d.alturaPublicada, nota: d.nota, rumbo: (d.mira + 180) % 360, radio: d.cerca ?? Math.round(radio), ...(d.vista && { vista: d.vista }),
     limpia: d.limpia.map(p => p.map(([x, z]) => [r(d.ref[0] + x / mLng(d.ref[1])), r(d.ref[1] - z / mLat)])),
   })
   console.log(d.id.padEnd(30), String(alto).padStart(5) + ' m', `lod1 ${tris[0]} tris ${lods[0].length >> 10} KB`, `lod0 ${tris[1]} tris ${lods[1].length >> 10} KB`)
 }
+// the archaeological zones come from scripts/zonas: their entries stay
+indice.push(...JSON.parse(readFileSync(new URL('indice.json', destino))).filter(m => m.zona))
 writeFileSync(new URL('indice.json', destino), JSON.stringify(indice) + '\n')

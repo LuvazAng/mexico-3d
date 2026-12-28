@@ -7,7 +7,7 @@
     -99.234925,
     18.921776
   ],
-  "height_m": 19.7,
+  "height_m": 19.9,
   "height_source": "https://commons.wikimedia.org/wiki/File:Palacio_de_gobierno_de_Cuernavaca.jpg",
   "author": "Luis Vazquez",
   "license": "MIT",
@@ -23,8 +23,7 @@
   "panels": {
     "1": "cantera",
     "2": "cantera-gris",
-    "3": "tezontle",
-    "7": "crema",
+    "6": "rosa",
     "8": "blanco",
     "9": "azul",
     "13": "azotea",
@@ -32,6 +31,7 @@
     "16": "vidrio",
     "18": "herreria",
     "19": "bronce",
-    "23": "dorado"
+    "24": "verde",
+    "30": "tezontle-oscuro"
   }
 }

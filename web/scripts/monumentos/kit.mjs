@@ -1,6 +1,9 @@
 // Small architecture kit: every solid is made of triangles tagged with a material panel.
 // Local frame: metres, +X east, +Y up, +Z south. Vertices at y = 0 are the ground line.
 import earcut from 'earcut'
+import { readFileSync } from 'node:fs'
+
+const lejos = id => JSON.parse(readFileSync(new URL(`../estatuas/lejos/${id}.json`, import.meta.url)))
 
 const area2 = p => p.reduce((s, [x, z], i) => { const [a, b] = p[(i + 1) % p.length]; return s + x * b - a * z }, 0)
 
@@ -280,6 +283,17 @@ export class Modelo {
       this.torno(cabeza, 0, h * 0.01, [[0, h * 0.85], [h * 0.055, h * 0.88], [h * 0.065, h * 0.93], [h * 0.04, h * 0.985], [0, h]], l)
       this.en(-h * 0.13, 0, 0, 0, () => this.torno(panel, 0, 0, [[0, h * 0.42], [h * 0.035, h * 0.45], [h * 0.05, h * 0.79], [0, h * 0.82]], 6))
       this.en(h * 0.13, 0, h * 0.05, 0, () => this.torno(panel, 0, 0, [[0, h * 0.5], [h * 0.035, h * 0.52], [h * 0.05, h * 0.79], [0, h * 0.82]], 6))
+    })
+  }
+
+  // a sculpt of scripts/estatuas: the light version here, the detailed one in Blender
+  escultura(id, panel, x, y, z, escala, giro = 0) {
+    this.en(x, y, z, giro, () => {
+      if (this.parte('escultura', { id, panel, escala })) return
+      const { v, t } = lejos(id), P = i => [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]].map(q => q / 1000 * escala), N = new Map()
+      const cara = i => { const [a, b, c] = [0, 1, 2].map(k => P(t[i + k])), u = b.map((q, k) => q - a[k]), w = c.map((q, k) => q - a[k]); return [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]] }
+      for (let i = 0; i < t.length; i += 3) { const n = cara(i); for (let k = 0; k < 3; k++) { const s = N.get(t[i + k]) ?? [0, 0, 0]; N.set(t[i + k], s.map((q, j) => q + n[j])) } }
+      for (let i = 0; i < t.length; i += 3) this.tri(panel, ...[0, 1, 2].map(k => P(t[i + k])), [0, 1, 2].map(k => { const n = N.get(t[i + k]), l = Math.hypot(...n) || 1; return n.map(q => q / l) }))
     })
   }
 

@@ -9,6 +9,7 @@ export const PANELES = [
   ['vano', '#2b2826', 0.9, 0], ['vidrio', '#4f6f7d', 0.25, 0.1], ['madera', '#7d5433', 0.85, 0],
   ['herreria', '#2f3b3b', 0.6, 0.4], ['bronce', '#4a4338', 0.5, 0.6], ['agua', '#4f9aa8', 0.15, 0],
   ['concreto', '#c5b79a', 0.95, 0], ['piedra-oscura', '#6f6962', 1, 0], ['dorado', '#c9a24a', 0.4, 0.6], ['verde', '#4e7a3a', 1, 0],
+  ['basalto-labrado', '#4c4b4c', 1, 0], ['bronce-pardo', '#5a4336', 0.45, 0.6], ['bronce-verde', '#596259', 0.55, 0.5], ['cantera-verde', '#979d86', 0.95, 0], ['azul-escudo', '#3f7f96', 0.8, 0], ['tezontle-oscuro', '#6c4339', 1, 0],
 ]
 const indice = new Map(PANELES.map((p, i) => [p[0], i]))
 const lineal = hex => [1, 3, 5].map(i => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return +(c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).toFixed(4) })

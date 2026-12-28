@@ -5,14 +5,15 @@ import { monumentos, enPantalla } from './ciudad.js'
 const caja = document.createElement('div')
 caja.id = 'flotantes'
 // under the map controls and the cards
-map.getContainer().insertBefore(caja, map.getContainer().querySelector('.maplibregl-control-container'))
+map.getCanvasContainer().append(caja) // inside it, a drag that starts on a label still moves the map
 const lista = monumentos.map(q => {
   const b = document.createElement('button'), s = document.createElement('span')
   b.type = 'button'
   b.className = 'flotante'
   s.textContent = q.info.nombre
   b.append(s)
-  b.onclick = () => {
+  b.onclick = e => {
+    e.stopPropagation()
     const cerca = map.getZoom() >= 16.5
     if (!cerca) irA(q.info)
     fichaMonumento(q.info)
