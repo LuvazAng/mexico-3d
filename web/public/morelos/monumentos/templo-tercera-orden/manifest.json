@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "templo-tercera-orden",
+  "name": "Templo de la Tercera Orden",
+  "city_id": "morelos",
+  "center": [
+    -99.237234,
+    18.92099
+  ],
+  "height_m": 21.2,
+  "height_source": "https://commons.wikimedia.org/wiki/File:Iglesia_de_la_Tercera_Orden_en_Cuernavaca.jpg",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "2": "cantera-gris",
+    "3": "tezontle",
+    "4": "aplanado",
+    "6": "rosa",
+    "7": "crema",
+    "8": "blanco",
+    "13": "azotea",
+    "14": "azotea-gris",
+    "15": "vano",
+    "16": "vidrio",
+    "17": "madera",
+    "18": "herreria",
+    "19": "bronce",
+    "22": "piedra-oscura"
+  }
+}

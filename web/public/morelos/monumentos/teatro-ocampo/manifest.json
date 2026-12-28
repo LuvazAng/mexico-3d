@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "id": "teatro-ocampo",
+  "name": "Teatro Ocampo",
+  "city_id": "morelos",
+  "center": [
+    -99.235575,
+    18.922419
+  ],
+  "height_m": 13.4,
+  "height_source": "https://commons.wikimedia.org/wiki/File:Teatro_Ocampo.jpg",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "1": "cantera",
+    "4": "aplanado",
+    "8": "blanco",
+    "13": "azotea",
+    "15": "vano",
+    "16": "vidrio",
+    "18": "herreria",
+    "23": "dorado"
+  }
+}

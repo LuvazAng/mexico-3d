@@ -1,0 +1,9 @@
+# Monumento a José María Morelos
+
+Modelo original generado con `web/scripts/monumentos`, licencia MIT. No contiene texturas ni geometría de terceros.
+
+- Planta y ubicación: colaboradores de OpenStreetMap (ODbL), cotejadas a la vista con imagen aérea.
+- Altura: **estimada** (5.5 m) por proporción en fotografía. No es una medición.
+- Volumen simplificado: no se encontró una fotografía abierta de cuerpo completo.
+- Fotografías consultadas como referencia visual (Wikimedia Commons):
+  - Montaje de Cuernavaca.jpg

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "id": "catedral-de-cuernavaca",
+  "name": "Catedral de Cuernavaca",
+  "city_id": "morelos",
+  "center": [
+    -99.23685,
+    18.920192
+  ],
+  "height_m": 34.4,
+  "height_source": "https://commons.wikimedia.org/wiki/File:02564_COPIA_CATEDRAL_CUERNAVACA.jpg",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "1": "cantera",
+    "2": "cantera-gris",
+    "3": "tezontle",
+    "4": "aplanado",
+    "5": "ocre",
+    "6": "rosa",
+    "8": "blanco",
+    "10": "rojo",
+    "13": "azotea",
+    "14": "azotea-gris",
+    "15": "vano",
+    "16": "vidrio",
+    "17": "madera",
+    "18": "herreria",
+    "19": "bronce",
+    "22": "piedra-oscura"
+  }
+}

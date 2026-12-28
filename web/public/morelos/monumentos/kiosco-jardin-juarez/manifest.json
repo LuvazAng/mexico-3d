@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "kiosco-jardin-juarez",
+  "name": "Kiosco del Jardín Juárez",
+  "city_id": "morelos",
+  "center": [
+    -99.234977,
+    18.922412
+  ],
+  "height_m": 12.9,
+  "height_source": "https://commons.wikimedia.org/wiki/File:Kiosco_del_Jard%C3%ADn_Ju%C3%A1rez.jpg",
+  "author": "Luis Vazquez",
+  "license": "MIT",
+  "units": "m",
+  "up": "Y",
+  "base_y": 0,
+  "lod0": "lod0.glb",
+  "lod1": "lod1.glb",
+  "attributes": [
+    "NORMAL",
+    "_PANEL"
+  ],
+  "panels": {
+    "1": "cantera",
+    "2": "cantera-gris",
+    "3": "tezontle",
+    "8": "blanco",
+    "14": "azotea-gris",
+    "15": "vano",
+    "18": "herreria"
+  }
+}
