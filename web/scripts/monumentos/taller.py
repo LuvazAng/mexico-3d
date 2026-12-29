@@ -683,10 +683,11 @@ class Taller:
         R = M.to_3x3()
         V = [M @ v.co * escala for v in me.vertices]
         N = [(R @ v.normal).normalized() for v in me.vertices]
+        propias = [(R @ n.vector).normalized() for n in me.corner_normals] if me.has_custom_normals else None
         for t in me.loop_triangles:
             i, j, k = t.vertices
             p = panel2 if corte is not None and (V[i].y + V[j].y + V[k].y) / 3 > corte else panel
-            self.tri(p, V[i], V[j], V[k], (N[i], N[j], N[k]) if suave else None)
+            self.tri(p, V[i], V[j], V[k], (tuple(propias[q] for q in t.loops) if propias else (N[i], N[j], N[k])) if suave else None)
         ev.to_mesh_clear()
         if borrar:
             bpy.data.objects.remove(ob, do_unlink=True)
