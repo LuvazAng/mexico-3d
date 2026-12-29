@@ -491,9 +491,9 @@ async function modelo(url) {
 function asentar(m) {
   const [x, z] = aEscena(merc(m.info.centro)), zona = m.info.limpia[0]
   const puntos = [[x, z], ...(zona ?? []).map(p => aEscena(merc(p)))].map(p => suelo(...p)).filter(h => h !== null)
-  if (!puntos.length) return false
+  if (!puntos.length) return m.puesto = false // its ground is not here yet, and an old place would be wrong
   const propia = zonas.find(q => q.info === m.info)
-  if (propia && !propia.datos) return false
+  if (propia && !propia.datos) return m.puesto = false
   // keep the base close to the upper side of a slope; walls continue below ground
   const media = puntos.reduce((a, b) => a + b) / puntos.length, y = propia ? propia.datos.base : media + 0.35 * (Math.max(...puntos) - media)
   const s = metros(m.info.centro[1]) / unidad
@@ -851,9 +851,9 @@ function elegir() {
   for (const [q, d] of cerca) {
     if (d < alcance + q.info.radio) {
       if (q.info.zona) cargarZona(zonas.find(k => k.info === q.info))
+      if (q.malla && !q.puesto) asentar(q) // before choosing: only what is in place gets the detailed model
       cargarMonumento(q, nivelDe(q, d))
     }
-    if (q.malla && !q.puesto) asentar(q)
   }
   // replant only after moving a block or when tiles changed: rotating and zooming in place are free
   const firma = [...teselas.keys()].join()
