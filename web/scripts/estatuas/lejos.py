@@ -11,7 +11,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 if AQUI not in sys.path:
     sys.path.insert(0, AQUI)
 # id: (module, function, triangles of the light version)
-ESCULTURAS = {'zapata': ('zapata', 'hacer', 1500), 'morelos': ('proceres', 'morelos', 800), 'pacheco': ('pacheco', 'hacer', 1400), 'humboldt': ('proceres', 'humboldt', 800)}
+ESCULTURAS = {'zapata': ('figuras', 'zapata', 2400), 'morelos': ('figuras', 'morelos', 1300), 'pacheco': ('figuras', 'pacheco', 1400), 'humboldt': ('figuras', 'humboldt', 1500)}
 
 
 def esculpir(id_):

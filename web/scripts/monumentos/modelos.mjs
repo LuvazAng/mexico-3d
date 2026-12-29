@@ -512,12 +512,13 @@ export const MODELOS = [
   {
     id: 'monumento-a-zapata', mira: 270, vista: 8, name: 'Monumento a Emiliano Zapata', ref: [-99.23396, 18.9218166],
     fotos: ['Zapata en Cuernavaca.jpg', 'Cuernavaca115.jpg'],
-    nota: 'Escultura ecuestre en bronce de Carlos Kunte y Estela Ubando (1979, según OpenStreetMap), en la Plaza de Armas. Pose y pedestal medidos sobre una fotografía; el lado que no se ve en ella es una aproximación y el rumbo se dedujo de otra foto a contraluz.',
+    nota: 'Escultura ecuestre en bronce de Carlos Kunte y Estela Ubando (1979, según OpenStreetMap), en la Plaza de Armas. Pedestal medido sobre una fotografía y rumbo deducido de otra a contraluz. La figura es una interpretación hecha con un generador 3D de IA: va a galope y con machete, mientras que el bronce real tiene el caballo parado de manos y al jinete con un rifle.',
+    origen: 'Pedestal original generado con `web/scripts/monumentos`, licencia MIT. La figura parte de una malla que el autor creó con un generador 3D de IA, aligerada en Blender (`web/scripts/estatuas/figuras.py`). No contiene texturas.',
     limpia: [rect(-2, -3, 2, 3)],
     hacer(m) {
       m.en(0, 0, 0, Math.PI / 2, () => {
         if (!m.base) for (const [d, y0, y1] of [[0, 0, 1.68], [0.12, 1.68, 1.95]]) m.prisma('cantera-verde', estadio(1.99 + d, 0.86 + d, 5), y0, y1, { base: y0 > 0 })
-        m.escultura('zapata', 'bronce-pardo', 0.02, 1.95, 0, 1.15, Math.PI)
+        m.escultura('zapata', 'bronce-pardo', 0, 1.95, 0, 1.15)
       })
     },
   },
@@ -525,7 +526,7 @@ export const MODELOS = [
     id: 'monumento-carlos-pacheco', mira: 270, vista: 10, name: 'Monumento a Carlos Pacheco', ref: [-99.23383, 18.92124],
     fotos: ['Monument General Carlos Pacheco Villalobos in front of the Palace of Cortés in Cuernavaca, Morelos, Mexico.jpg', 'Palacio de Cortés Cuernavaca - 5.jpg'],
     nota: 'Bronce sobre pedestal de mármol frente al Palacio de Cortés. De pie con muletas y sin la pierna izquierda, bajo la capa. Pedestal e inscripción leídos en fotografía; la figura es una interpretación hecha con láminas y un generador 3D de IA, corregida en Blender.',
-    origen: 'Pedestal, reja y ornamentos originales, generados con `web/scripts/monumentos`, licencia MIT. La figura parte de una malla que el autor creó con un generador 3D de IA, corregida y aligerada en Blender (`web/scripts/estatuas/pacheco.py`). No contiene texturas.',
+    origen: 'Pedestal, reja y ornamentos originales, generados con `web/scripts/monumentos`, licencia MIT. La figura parte de una malla que el autor creó con un generador 3D de IA, corregida y aligerada en Blender (`web/scripts/estatuas/figuras.py`). No contiene texturas.',
     limpia: [rect(-3, -3, 3, 3)],
     hacer(m) {
       m.en(0, 0, 0, Math.PI / 2, () => {
@@ -542,7 +543,8 @@ export const MODELOS = [
   {
     id: 'monumento-a-morelos', mira: 270, vista: 11, name: 'Monumento a José María Morelos', ref: [-99.2336, 18.920863],
     fotos: ['StatueMorelosParkCV.JPG', 'Estatua de Morelos.jpg', 'Estatua del General Morelos - panoramio.jpg'],
-    nota: 'El "Morelotes", labrado en bloques de basalto por Juan Olaguíbel. Figura y basamento medidos sobre fotografías; el basamento sigue una foto de su sitio anterior y la espalda es una aproximación.',
+    nota: 'El "Morelotes", labrado en bloques de basalto por Juan Olaguíbel. Basamento medido sobre una foto de su sitio anterior. La figura es una interpretación hecha con un generador 3D de IA, con la altura tomada de fotografías.',
+    origen: 'Basamento original generado con `web/scripts/monumentos`, licencia MIT. La figura parte de una malla que el autor creó con un generador 3D de IA, aligerada en Blender (`web/scripts/estatuas/figuras.py`). No contiene texturas.',
     limpia: [rect(-2.6, -2.6, 2.6, 2.6)],
     hacer(m) {
       m.en(0, 0, 0, Math.PI / 2, () => {
@@ -558,7 +560,8 @@ export const MODELOS = [
   {
     id: 'monumento-a-humboldt', mira: 180, vista: 5, name: 'Monumento a Alexander von Humboldt', ref: [-99.2367881, 18.9211708],
     fotos: ['Alexander Von Humboldt Statue.jpg'],
-    nota: 'Bronce de tamaño natural con la rodilla sobre una roca. Pose, ropa y placa leídas en fotografía; la espalda es una aproximación.',
+    nota: 'Bronce de tamaño natural con la rodilla sobre una roca. Pedestal y placa leídos en fotografía. La figura es una interpretación hecha con un generador 3D de IA.',
+    origen: 'Pedestal y placa originales, generados con `web/scripts/monumentos`, licencia MIT. La figura parte de una malla que el autor creó con un generador 3D de IA, aligerada en Blender (`web/scripts/estatuas/figuras.py`). No contiene texturas.',
     limpia: [rect(-0.8, -0.8, 0.8, 0.8)],
     hacer(m) {
       if (!m.base) m.prisma('blanco', rect(-0.6, -0.55, 0.6, 0.55), 0, 1.2, { talud: 0.04 })

@@ -1,6 +1,6 @@
 # Monumento a Carlos Pacheco
 
-Pedestal, reja y ornamentos originales, generados con `web/scripts/monumentos`, licencia MIT. La figura parte de una malla que el autor creó con un generador 3D de IA, corregida y aligerada en Blender (`web/scripts/estatuas/pacheco.py`). No contiene texturas.
+Pedestal, reja y ornamentos originales, generados con `web/scripts/monumentos`, licencia MIT. La figura parte de una malla que el autor creó con un generador 3D de IA, corregida y aligerada en Blender (`web/scripts/estatuas/figuras.py`). No contiene texturas.
 El nivel detallado (`lod1.glb`) se completa en Blender; sus esculturas, relieves y ornamentos son interpretación propia, no copia ni levantamiento.
 
 - Planta y ubicación: colaboradores de OpenStreetMap (ODbL), cotejadas a la vista con imagen aérea.
