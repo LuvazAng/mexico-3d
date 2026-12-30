@@ -27,6 +27,7 @@ export function crearTrafico({ THREE, teselas, altura, suelo, mirar, max, escena
   escena.add(malla)
   const PINTURA = ['#b8303a', '#f2f2f0', '#f2f2f0', '#2f4f7f', '#3a3d40', '#d9dcdf', '#8a8f94'].map(c => new THREE.Color(c)), aux = new THREE.Object3D()
   aux.rotation.order = 'YZX'
+  malla.setColorAt(0, PINTURA[0]) // the shader depends on having colours: from the start, so it is ready before the first car
   let autos = [], serie = 0, nodos = new Map(), bordes = [], firma = '', ultimo = null, nuevas = new Map()
 
   // ---------- network: ends that share a place are one junction ----------

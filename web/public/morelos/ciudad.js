@@ -1,7 +1,7 @@
 // City layer: buildings, landmarks, trees and traffic drawn with a single three.js renderer.
 // Everything lives in metres and is built once, so zooming only moves the camera.
 // Cars, windows, roof colours, water tanks, hedges and most trees are illustrative; jardines.json holds the surveyed ones.
-/* global map, maplibregl, TIPOS, ligero */
+/* global map, maplibregl, ligero, ciudadObrero, indiceMonumentos, teselasCerca */
 import * as THREE from 'three'
 import { crearTrafico, rasante } from './trafico.js'
 import { alCambiar, cieloDe } from './hora.js'
@@ -12,7 +12,7 @@ const MAX_TESELAS = ligero ? 5 : 9, MAX_AUTOS = ligero ? 60 : 180
 const CERCA = ligero ? 450 : 1400, LEJOS = ligero ? 1600 : 5000, MATAS = ligero ? 900 : 2400 // trees with full and simple shape, hedge plants
 const merc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll)
 
-const indice = await fetch('./monumentos/indice.json').then(r => r.json())
+const indice = await indiceMonumentos
 
 // ---------- scene ----------
 const escena = new THREE.Scene(), camara = new THREE.Camera()
@@ -303,25 +303,36 @@ matPintura.onBeforeCompile = calzada(1.3)
 matPintura.customProgramCacheKey = () => 'pintura'
 
 // ---------- buildings ----------
-const obrero = new Worker(new URL('./ciudad-worker.js', import.meta.url), { type: 'module' })
-obrero.postMessage({ inicio: {
-  pmtiles: new URL('./morelos.pmtiles', import.meta.url).href,
-  vias: new URL('./vias.pmtiles', import.meta.url).href,
-  puentes: new URL('./puentes.json', import.meta.url).href,
-  jardines: new URL('./jardines.json', import.meta.url).href,
-  limpia: indice.flatMap(m => m.limpia),
-  colores: Object.fromEntries(Object.entries(TIPOS).map(([k, v]) => [k, v[1]])),
-} })
-const teselas = new Map(), pedidas = new Set(), falladas = new Map()
+const teselas = new Map(), { pedidas } = ciudadObrero, falladas = new Map()
 
-obrero.onmessage = ({ data }) => {
-  if (data.rango) {
-    window.leerRango(data.url, data.inicio, data.largo).then(dato => obrero.postMessage({ rango: data.rango, dato }), e => obrero.postMessage({ rango: data.rango, error: String(e) }))
-    return
+// A tile is made of blocks. Sending them all to the graphics card at once stops the page, so they wait here and
+// each frame takes a few, the nearest to the camera first: the city grows from where one is looking.
+const porSubir = [], recientes = [], CUPO = ligero ? 45000 : 110000 // vertices per frame
+function subir() {
+  for (const m of recientes.splice(0)) m.frustumCulled = true
+  if (!porSubir.length) return
+  camaraEn.set(0, 0, -1).applyMatrix4(camara.projectionMatrixInverse)
+  const [cx, cz] = aEscena(merc(map.getCenter())), x = (camaraEn.x + cx) / 2, z = (camaraEn.z + cz) / 2
+  for (const q of porSubir) { const { center } = q.malla.geometry.boundingSphere, g = q.t.grupo.position; q.d = Math.hypot(g.x + center.x * q.t.escala - x, g.z + center.z * q.t.escala - z) }
+  porSubir.sort((a, b) => a.d - b.d)
+  let n = 0
+  while (porSubir.length && n < CUPO) {
+    const { t, malla, padre } = porSubir.shift()
+    if (teselas.get(t.clave) !== t) { malla.geometry.dispose(); continue }
+    n += malla.geometry.attributes.position.count
+    // drawn once even if it is out of sight, so turning around later finds it ready
+    malla.frustumCulled = false
+    recientes.push(malla)
+    padre.add(malla)
   }
-  pedidas.delete(data.clave)
+  sombraSucia = true
+  map.triggerRepaint()
+}
+const camaraEn = new THREE.Vector3()
+
+function recibir(data) {
   if (data.error) { console.warn('city tile', data.clave, data.error); falladas.set(data.clave, performance.now()); return }
-  const grupo = new THREE.Group()
+  const grupo = new THREE.Group(), nuevas = []
   for (const m of data.mallas) {
     const g = new THREE.BufferGeometry(), nor = new THREE.BufferAttribute(m.nor, 4, true)
     g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3))
@@ -333,7 +344,7 @@ obrero.onmessage = ({ data }) => {
     const malla = new THREE.Mesh(g, matEdificio)
     malla.castShadow = malla.receiveShadow = true
     malla.userData = { ini: m.ini, info: m.info }
-    grupo.add(malla)
+    nuevas.push([malla, grupo])
   }
   let jardin = null
   if (data.jardin) {
@@ -344,7 +355,6 @@ obrero.onmessage = ({ data }) => {
     g.computeBoundingSphere()
     jardin = new THREE.Mesh(g, matJardin)
     jardin.renderOrder = -20
-    escena.add(jardin)
   }
   const puente = new THREE.Group()
   for (const [q, mat] of [[data.puente.obra, matPuente], [data.puente.pintura, matPintura]]) if (q) {
@@ -355,13 +365,16 @@ obrero.onmessage = ({ data }) => {
     const malla = new THREE.Mesh(g, mat)
     malla.receiveShadow = true
     malla.castShadow = mat === matPuente
-    puente.add(malla)
+    nuevas.push([malla, puente])
   }
   escena.add(puente)
   const centro = new maplibregl.MercatorCoordinate((data.x + 0.5) / N, (data.y + 0.5) / N)
   teselas.set(data.clave, { clave: data.clave, puente, cubiertas: data.puente.cubiertas, grupo, jardin, plantas: data.plantas, centro, lado: data.lado, arboles: data.arboles, matas: data.matas, rutas: data.rutas, alturas: data.alturas, x: data.x, y: data.y })
-  colocar(teselas.get(data.clave))
+  const t = teselas.get(data.clave)
+  colocar(t)
   escena.add(grupo)
+  if (jardin) nuevas.push([jardin, escena])
+  for (const [malla, padre] of nuevas) porSubir.push({ t, malla, padre })
   if (llegada === Infinity) llegada = performance.now()
   elegir()
   map.triggerRepaint()
@@ -443,43 +456,17 @@ function cubiertas(x, z) {
 
 // ---------- landmarks ----------
 const monumentos = indice.map(info => ({ info, nivel: -1, pidiendo: false }))
-// the detailed level comes compressed; its decoder is only fetched when the first one is needed
-let decodificador
-const descomprimir = () => decodificador ??= import('https://cdn.jsdelivr.net/npm/meshoptimizer@1.3.0/meshopt_decoder.mjs').then(async m => { await m.MeshoptDecoder.ready; return m.MeshoptDecoder })
+// read and unpacked by the worker
 async function modelo(url) {
-  const buf = await fetch(url).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer() })
-  const largo = new DataView(buf).getUint32(12, true), bin = 28 + largo
-  const j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, largo))), partes = j.meshes[0].primitives
-  const dec = j.extensionsUsed?.includes('EXT_meshopt_compression') && await descomprimir()
-  const vistas = j.bufferViews.map(v => {
-    const q = v.extensions?.EXT_meshopt_compression
-    if (!q) return { b: buf, o: bin + (v.byteOffset ?? 0), paso: v.byteStride }
-    const sal = new Uint8Array(q.count * q.byteStride)
-    dec.decodeGltfBuffer(sal, q.count, q.byteStride, new Uint8Array(buf, bin + (q.byteOffset ?? 0), q.byteLength), q.mode, q.filter)
-    return { b: sal.buffer, o: 0, paso: q.mode === 'ATTRIBUTES' ? q.byteStride : 0 }
+  const { pos, nor, dat, idx, materiales } = await ciudadObrero.modelo(new URL(url, import.meta.url).href)
+  const lugar = materiales.map(([nombre, color]) => {
+    if (!indicePaleta.has(nombre)) {
+      indicePaleta.set(nombre, indicePaleta.size)
+      paleta[indicePaleta.get(nombre)].set(...color, PATRON[nombre] ?? 0)
+    }
+    return indicePaleta.get(nombre)
   })
-  const TIPO = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }
-  const acc = i => { const a = j.accessors[i], v = vistas[a.bufferView], T = TIPO[a.componentType]; return { n: a.count, o: (a.byteOffset ?? 0) / T.BYTES_PER_ELEMENT, k: v.paso ? v.paso / T.BYTES_PER_ELEMENT : 0, d: new T(v.b, v.o, Math.floor((v.paso ? v.paso * a.count : a.count * T.BYTES_PER_ELEMENT * (a.type === 'VEC3' ? 3 : 1)) / T.BYTES_PER_ELEMENT)) } }
-  const { scale: e = [1, 1, 1], translation: t0 = [0, 0, 0] } = j.nodes[0]
-  let nv = 0, ni = 0
-  for (const p of partes) { nv += j.accessors[p.attributes.POSITION].count; ni += j.accessors[p.indices].count }
-  const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), dat = new Uint8Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni)
-  let v = 0, i = 0
-  for (const p of partes) {
-    const A = p.attributes, a = acc(A.POSITION), b = acc(A.NORMAL), c = acc(p.indices), s = A._AO === undefined ? null : acc(A._AO), mat = j.materials[p.material]
-    if (!indicePaleta.has(mat.name)) {
-      indicePaleta.set(mat.name, indicePaleta.size)
-      paleta[indicePaleta.get(mat.name)].set(...mat.pbrMetallicRoughness.baseColorFactor.slice(0, 3), PATRON[mat.name] ?? 0)
-    }
-    const m = indicePaleta.get(mat.name), ka = a.k || 3, kb = b.k || 4
-    for (let k = 0; k < a.n; k++) {
-      for (let q = 0; q < 3; q++) { pos[(v + k) * 3 + q] = a.d[a.o + k * ka + q] * e[q] + t0[q]; nor[(v + k) * 4 + q] = b.d[b.o + k * kb + q] }
-      dat[(v + k) * 4] = m
-      dat[(v + k) * 4 + 1] = s ? s.d[s.o + k * (s.k || 1)] : 235
-    }
-    for (let k = 0; k < c.n; k++) idx[i + k] = c.d[c.o + k] + v
-    v += a.n; i += c.n
-  }
+  for (let k = 0; k < dat.length; k += 4) dat[k] = lugar[dat[k]]
   const g = new THREE.BufferGeometry(), entre = new THREE.InterleavedBuffer(nor, 4)
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   g.setAttribute('normal', new THREE.InterleavedBufferAttribute(entre, 3, 0, true))
@@ -530,17 +517,25 @@ async function cargarMonumento(m, nivel) {
     m.nivel = nivel
   }
   m.pidiendo = false
+  // the camera may have gone elsewhere while it was arriving
+  repaso ||= setTimeout(() => { repaso = 0; elegir() }, 120)
 }
-// pixels per metre a landmark is seen at; the detailed model is worth it from about 2 on
-const lugar = new THREE.Vector4()
-function nivelDe(m, d) {
+let repaso = 0
+// How much a landmark deserves its detailed model: from 1 on it does, and the largest on screen go first.
+// Pixels per metre decide, and it is worth it from about 2 on. What is behind the camera can wait.
+const lugar = new THREE.Vector4(), DETALLADOS = ligero ? 4 : 9
+function interes(m, d) {
   if (!m.puesto || map.getZoom() < 16) return 0
+  // before the first frame, or after moving the origin, the last camera says nothing about distances
+  if (!mirado) return m.nivel === 1 ? 1 : 0
+  const estatua = m.info.vista < 20 // folds and faces only show from nearby
+  if (comun.uPaseo.value > 0.5 && d < (estatua ? 35 : 60 / PASOS[calidad][2] + m.info.radio)) return 1 + 100 / (d + 1)
   const { x, y, z } = m.malla.position
   lugar.set(x, y + (m.info.zona ?? 0) + m.info.alto / 2, z, 1).applyMatrix4(camara.projectionMatrix)
-  const estatua = m.info.vista < 20 // folds and faces only show from nearby
-  if (comun.uPaseo.value > 0.5 && d < (estatua ? 35 : 60 + m.info.radio)) return 1
-  const px = comun.uFoco.value / Math.max(4, Math.abs(lugar.w) / metro - m.info.radio)
-  return px > (ligero ? 3.2 : 2.3) * (estatua ? 3.5 : 1) * (m.nivel === 1 ? 0.75 : 1) ? 1 : 0
+  const lejos = lugar.w / metro, margen = Math.abs(lugar.w) * 1.2 + m.info.radio * metro * 2
+  if (lejos < -m.info.radio || Math.abs(lugar.x) > margen) return 0
+  const px = comun.uFoco.value / Math.max(4, Math.abs(lejos) - m.info.radio)
+  return px / ((ligero ? 3.2 : 2.3) * PASOS[calidad][2] * (estatua ? 3.5 : 1) * (m.nivel === 1 ? 0.75 : 1))
 }
 
 // ---------- trees ----------
@@ -653,7 +648,7 @@ function sembrar(cx, cz) {
   for (const q of zonas) if (q.datos) bosqueDe(q)
   // the simple shape takes over at the first group of trees that does not fit
   const cerca = grupos('arboles', 1100)
-  llenar(cerca, llenar(cerca, 0, copas[0], CERCA), copas[1], LEJOS)
+  llenar(cerca, llenar(cerca, 0, copas[0], CERCA * PASOS[calidad][1]), copas[1], LEJOS)
   llenar(grupos('matas', 420), 0, copas[2], MATAS)
 }
 
@@ -783,13 +778,19 @@ piso.frustumCulled = false
 piso.renderOrder = -10
 piso.visible = false
 escena.add(piso)
-let sombraSucia = true, sombraEn = null
+let sombraSucia = true, sombraEn = null, sombraDe = 0, sombraLuego = 0
 function sombrear(cx, cz) {
   const zoom = map.getZoom(), R = zoom >= 22.3 ? 32 : zoom >= 21 ? 85 : zoom >= 17.2 ? 190 : zoom >= 16.2 ? 340 : 620
-  if (!sombraSucia && sombraEn && sombraEn.R === R && Math.hypot(sombraEn.x - cx, sombraEn.z - cz) < R * 0.3) return
+  if (sombraEn && sombraEn.R === R && Math.hypot(sombraEn.x - cx, sombraEn.z - cz) < R * 0.3) {
+    if (!sombraSucia) return
+    // while things keep arriving, a few times per second is enough
+    const falta = (porSubir.length ? 600 : 200) - (performance.now() - sombraDe)
+    if (falta > 0) { sombraLuego ||= setTimeout(() => { sombraLuego = 0; map.triggerRepaint() }, falta); return }
+  }
   const y = suelo(cx, cz)
   if (y === null) return
   sombraSucia = false
+  sombraDe = performance.now()
   sombraEn = { x: cx, z: cz, R }
   sol.target.position.set(cx, y, cz)
   sol.position.copy(DIR_SOL).multiplyScalar(R * 2).add(sol.target.position)
@@ -813,27 +814,19 @@ function elegir() {
   const c = map.getCenter(), m = merc(c)
   if (Math.hypot(...aEscena(m)) > 9000) {
     anclar(c)
+    mirado = false
+    repaso ||= setTimeout(() => { repaso = 0; elegir() }, 120)
     trafico.vaciar()
     for (const t of teselas.values()) colocar(t)
     for (const q of monumentos) if (q.malla) asentar(q)
     sembrado = {}
     sombraSucia = true
   }
-  // look a little ahead of the centre, where a tilted camera sees farther
-  const adelante = Math.tan(map.getPitch() * Math.PI / 180) * 0.32 / 2 ** (zoom - 14) * 0.8, b = map.getBearing() * Math.PI / 180
-  const fx = m.x * N + Math.sin(b) * adelante, fy = m.y * N - Math.cos(b) * adelante, lista = []
-  for (let y = Math.floor(fy) - 2; y <= fy + 2; y++) for (let x = Math.floor(fx) - 2; x <= fx + 2; x++) {
-    const d = Math.min(Math.hypot(x + 0.5 - fx, y + 0.5 - fy), Math.hypot(x + 0.5 - m.x * N, y + 0.5 - m.y * N))
-    lista.push([d, x, y])
-  }
-  lista.sort((a, z) => a[0] - z[0])
-  const quiero = lista.slice(0, zoom > 16.5 ? Math.min(6, MAX_TESELAS) : MAX_TESELAS).map(([, x, y]) => x + '/' + y)
+  const quiero = teselasCerca(m.x * N, m.y * N, zoom, map.getPitch(), map.getBearing()).slice(0, zoom > 16.5 ? Math.min(6, MAX_TESELAS) : MAX_TESELAS)
   for (const k of quiero) {
     if (teselas.has(k)) { const t = teselas.get(k); teselas.delete(k); teselas.set(k, t); continue } // most recent last
-    if (pedidas.size >= 3 || pedidas.has(k) || performance.now() - (falladas.get(k) ?? -1e9) < 15000) continue
-    pedidas.add(k)
-    const [x, y] = k.split('/').map(Number)
-    obrero.postMessage({ clave: k, x, y })
+    if (pedidas.size >= ciudadObrero.max || pedidas.has(k) || performance.now() - (falladas.get(k) ?? -1e9) < 15000) continue
+    ciudadObrero.tesela(k)
   }
   for (const [k, t] of teselas) {
     if (teselas.size <= MAX_TESELAS + 5) break
@@ -845,16 +838,18 @@ function elegir() {
     teselas.delete(k)
   }
   // landmarks arrive nearest first; the far ones wait until the first blocks are in place
-  const [cx, cz] = aEscena(m), alcance = !teselas.size ? 0 : performance.now() - llegada < 2500 ? 600 : ligero ? 2200 : 4000
-  if (alcance === 600 && !luego) luego = setTimeout(elegir, 2600)
+  const [cx, cz] = aEscena(m), alcance = !teselas.size ? 0 : performance.now() - llegada < 1200 ? 600 : ligero ? 2200 : 4000
+  if (alcance === 600 && !luego) luego = setTimeout(elegir, 1300)
   const cerca = monumentos.map(q => { const [x, z] = aEscena(merc(q.info.centro)); return [q, Math.hypot(x - cx, z - cz)] }).sort((a, b) => a[1] - b[1])
+  const ganas = []
   for (const [q, d] of cerca) {
     if (d < alcance + q.info.radio) {
       if (q.info.zona) cargarZona(zonas.find(k => k.info === q.info))
       if (q.malla && !q.puesto) asentar(q) // before choosing: only what is in place gets the detailed model
-      cargarMonumento(q, nivelDe(q, d))
+      ganas.push([q, interes(q, d)])
     }
   }
+  ganas.sort((a, b) => b[1] - a[1]).forEach(([q, k], i) => cargarMonumento(q, k >= 1 && i < DETALLADOS ? 1 : 0))
   // replant only after moving a block or when tiles changed: rotating and zooming in place are free
   const firma = [...teselas.keys()].join()
   if (firma === sembrado.firma && Math.hypot(sembrado.x - cx, sembrado.z - cz) < 90) return
@@ -865,15 +860,18 @@ function elegir() {
   map.triggerRepaint()
 }
 let sembrado = {}, llegada = Infinity, luego = 0
+// see PASOS
+let calidad = Math.min(3, Math.max(0, (() => { try { return +localStorage.getItem('morelos-calidad') || 0 } catch { return 0 } })()))
 
 // ---------- map layer ----------
 const mueve = document.querySelector('#movimiento'), giro = new THREE.Matrix4().makeRotationX(Math.PI / 2), base = new THREE.Matrix4()
 const visible = id => map.getLayoutProperty(id, 'visibility') !== 'none'
-let pintor, censo = 0, antes = 0, reloj = 0, antesEdificios = true, antesVerde = true
+let pintor, listo = false, mirado = false, censo = 0, antes = 0, reloj = 0, antesEdificios = true, antesVerde = true
 // Time of day on the flat map: the ground is tinted and, where nothing is drawn, the sky gets stars and the sun or the moon.
 // Two full screen triangles at the far end of the depth range: one passes only over the ground, the other only over the sky.
 const lienzo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 1, 3, -1, 1, -1, 3, 1], 3))
 const plena = (fragmentShader, extra) => { const m = new THREE.Mesh(lienzo, new THREE.ShaderMaterial({ depthWrite: false, transparent: false, vertexShader: 'varying vec2 vQ; void main() { vQ = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); }', fragmentShader, ...extra })); m.frustumCulled = false; return m }
+const matriz = new THREE.Matrix4() // the whole view, kept on every frame and at every zoom
 const uCielo = { uInv: { value: new THREE.Matrix4() }, uAstro: { value: new THREE.Vector3() }, uLuna: { value: 0 }, uEstrellas: { value: 0 }, uColor: { value: new THREE.Color() } }
 const tinte = plena('uniform vec3 uSuelo; void main() { gl_FragColor = vec4(uSuelo, 1.0); }', { uniforms: comun, depthFunc: THREE.GreaterDepth, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor })
 const boveda = plena(`
@@ -896,6 +894,9 @@ const capaCielo = {
   render(gl, args) {
     base.makeTranslation(ancla.x, ancla.y, 0).scale(new THREE.Vector3(unidad, -unidad, unidad)).multiply(giro)
     uCielo.uInv.value.fromArray(args.defaultProjectionData.mainMatrix).multiply(base).invert()
+    matriz.fromArray(args.defaultProjectionData.mainMatrix).multiply(base)
+    metro = unidad * 512 * 2 ** map.getZoom()
+    if (!listo) return
     const c = map.getCanvas()
     pintor.resetState()
     gl.depthRange(0, 1)
@@ -908,9 +909,27 @@ function preparar(m, gl) {
   if (pintor) return
   pintor = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl })
   pintor.autoClear = false
+  pintor.debug.checkShaderErrors = false // reading the log back stops the page while it compiles
   pintor.shadowMap.enabled = true
   pintor.shadowMap.type = ligero ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap
+  // The graphics driver takes most of a second to translate these shaders. Asked for now and in the background,
+  // they are ready by the time the first blocks arrive; until then nothing of the city is drawn.
+  const muestras = [matEdificio, matMonumento, matJardin, matPuente, matPintura].map(mat => {
+    const g = new THREE.BufferGeometry()
+    for (const [n, k] of [['position', 3], ['normal', 3], ['color', 3]]) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(9), k))
+    const q = new THREE.Mesh(g, mat)
+    q.receiveShadow = true
+    q.visible = false
+    escena.add(q)
+    return q
+  })
+  const lista = () => { if (listo) return; listo = true; for (const q of muestras) { escena.remove(q); q.geometry.dispose() } map.triggerRepaint() }
+  Promise.all([pintor.compileAsync(escena, camara), pintor.compileAsync(firmamento, camaraPlana)]).then(lista, lista)
+  setTimeout(lista, 6000)
+  pintor.resetState()
 }
+// for whoever adds things to the scene later: resolves when their shaders are ready
+export const compilar = () => pintor ? pintor.compileAsync(escena, camara).catch(() => {}) : Promise.resolve()
 const lin = ([r, g, b]) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace)
 const antesSol = new THREE.Vector3()
 function iluminar(a) {
@@ -954,7 +973,7 @@ const capa = {
   id: 'volumen-ciudad', type: 'custom', renderingMode: '3d',
   onAdd: preparar,
   render(gl, args) {
-    if (map.getZoom() < ZOOM_CIUDAD) return
+    if (map.getZoom() < ZOOM_CIUDAD || !listo) return
     // the panel switches the plain map layers; the city follows them
     const edificios = visible('volumen'), verde = visible('verde')
     if (edificios !== antesEdificios || verde !== antesVerde) { antesEdificios = edificios; antesVerde = verde; sombraSucia = true }
@@ -973,10 +992,12 @@ const capa = {
     const paso = Math.min((ahora - antes) / 1000, 0.1)
     antes = ahora
     const c = map.getCanvas(), [cx, cz] = aEscena(merc(map.getCenter()))
+    subir()
     sombrear(cx, cz)
     base.makeTranslation(ancla.x, ancla.y, 0).scale(new THREE.Vector3(unidad, -unidad, unidad)).multiply(giro)
     camara.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix).multiply(base)
     camara.projectionMatrixInverse.copy(camara.projectionMatrix).invert()
+    mirado = true
     metro = unidad * 512 * 2 ** map.getZoom()
     comun.uFoco.value = 0.5 / Math.tan(map.getVerticalFieldOfView() * Math.PI / 360) * map.getContainer().clientHeight
     // after the camera is known: cars are added and removed where it does not look
@@ -993,16 +1014,35 @@ const capa = {
     if (activo && !reloj && !document.hidden) reloj = setTimeout(() => { reloj = 0; map.triggerRepaint() }, 30)
   },
 }
-// if moving stays slow, draw at a lower resolution; applied once the camera stops
-let previo = 0, cuadros = 0, suma = 0
+// ---------- quality that follows the computer ----------
+// Frames are timed while the view changes, walking included. When they stay slow the drawing gets simpler one step at
+// a time, and a step back is tried after a good while of easy frames. The step is remembered for the next visit.
+// [resolution, share of trees with full shape, how much closer a landmark must be for its detailed model]
+const PASOS = [[1, 1, 1], [0.85, 0.7, 1.2], [0.72, 0.4, 1.5], [0.6, 0.2, 2]], NITIDEZ = map.getPixelRatio()
+let previo = 0, lapsos = [], holgura = 0, vistaDe = '', tregua = performance.now() + 4000, subidas = 0
 function medir(t) {
-  if (map.isMoving() && t - previo < 200) { cuadros++; suma += t - previo }
+  const v = matriz.elements.join(), lapso = t - previo, cambia = v !== vistaDe
   previo = t
+  vistaDe = v
+  // the pauses of a still view, and those of a hidden tab, are not slowness
+  if (!cambia || lapso > 700 || t < tregua || porSubir.length) return
+  lapsos.push(lapso)
+  if (lapsos.length < 45 && (lapsos.length < 8 || lapsos.reduce((a, b) => a + b) < 2000)) return
+  const media = lapsos.sort((a, b) => a - b)[lapsos.length * 0.6 | 0]
+  lapsos = []
+  holgura = media < 14 ? holgura + 1 : 0
+  if (media > 25 && calidad < PASOS.length - 1) ponerCalidad(calidad + 1)
+  else if (holgura > 12 && calidad && subidas < 2) { subidas++; ponerCalidad(calidad - 1) }
 }
-const ajustar = () => {
-  if (cuadros < 40) return
-  if (suma / cuadros > 32 && map.getPixelRatio() > 0.75) map.setPixelRatio(Math.max(0.75, map.getPixelRatio() * 0.8))
-  cuadros = suma = 0
+function ponerCalidad(n) {
+  calidad = n
+  holgura = 0
+  lapsos = []
+  tregua = performance.now() + 1500
+  try { localStorage.setItem('morelos-calidad', n) } catch { /* private window */ }
+  sembrado = {}
+  // outside the frame being drawn, and drawn again at once so the change of size does not blink
+  setTimeout(() => { map.setPixelRatio(NITIDEZ * PASOS[n][0]); elegir(); map.redraw() })
 }
 mueve.addEventListener('change', () => map.triggerRepaint())
 document.addEventListener('visibilitychange', () => { if (!document.hidden) map.triggerRepaint() })
@@ -1042,17 +1082,28 @@ export function tocar(punto) {
 export const cadaCuadro = new Set(), tocables = new Set()
 // top of a landmark on the screen, for its floating label
 const punta = new THREE.Vector4()
+let sueloPedido = 0
 export function enPantalla(q) {
   const { info } = q, c = map.getContainer()
   if (map.getZoom() < ZOOM_CIUDAD || !q.puesto) {
-    const p = map.project(info.centro), m = map.getCenter()
-    return { x: p.x, y: p.y - 6, lejos: m.distanceTo(new maplibregl.LngLat(...info.centro)), bruma: false }
+    // asking the map for the ground under a point is slow: once in a while and one place at a time
+    const ahora = performance.now(), [x, z] = aEscena(merc(info.centro))
+    if (ahora - (q.sueloDe ?? -1e9) > (q.sueloEn === undefined ? 300 : 3000) && ahora - sueloPedido > 40) {
+      q.sueloDe = sueloPedido = ahora
+      q.sueloEn = map.queryTerrainElevation(info.centro) ?? q.sueloEn
+    }
+    if (q.sueloEn === undefined) return null
+    punta.set(x, q.sueloEn, z, 1).applyMatrix4(matriz)
+    if (punta.w <= 0) return null
+    return { x: (punta.x / punta.w + 1) / 2 * c.clientWidth, y: (1 - punta.y / punta.w) / 2 * c.clientHeight - 6, lejos: punta.w / metro, bruma: false }
   }
   const { x, y, z } = q.malla.position
-  punta.set(x, y + (info.zona ?? 0) + info.alto + 1.5, z, 1).applyMatrix4(camara.projectionMatrix)
+  punta.set(x, y + (info.zona ?? 0) + info.alto + 1.5, z, 1).applyMatrix4(matriz)
   if (punta.w <= 0) return null
   return { x: (punta.x / punta.w + 1) / 2 * c.clientWidth, y: (1 - punta.y / punta.w) / 2 * c.clientHeight, lejos: punta.w / metro, bruma: punta.w / comun.uFoco.value > comun.uLejos.value.y * 0.8 }
 }
+// changes whenever a label may have to move
+export const firmaVista = () => matriz.elements.join() + monumentos.reduce((n, q) => n + (q.puesto ? 1 : 0), 0)
 export const peaton = trafico.peaton
 export { trafico, mirar, cubiertas, sueloZona, THREE, indice, teselas, monumentos, escena, conBruma, aEscena, suelo, comun, unidadDe }
 
@@ -1063,9 +1114,10 @@ const montar = () => {
   map.addLayer(capaCielo, 'lugar-punto')
   map.addLayer(capa, 'lugar-punto')
   alCambiar(iluminar)
+  ciudadObrero.alLlegar(recibir)
   map.on('move', () => { if (!espera) espera = setTimeout(() => { espera = 0; elegir() }, 300) })
   map.on('moveend', elegir)
-  map.on('moveend', ajustar)
+  if (calidad) ponerCalidad(calidad)
   elegir()
 }
 // isStyleLoaded() is false while tiles load, so look for a base layer instead

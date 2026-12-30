@@ -1,6 +1,6 @@
 // Floating labels of the places that have their own 3D model. The rest of the places stay in the search box.
 /* global map, maplibregl, ligero, irA, fichaMonumento */
-import { monumentos, enPantalla } from './ciudad.js'
+import { monumentos, enPantalla, firmaVista } from './ciudad.js'
 
 const caja = document.createElement('div')
 caja.id = 'flotantes'
@@ -26,7 +26,12 @@ document.fonts?.ready.then(() => { for (const l of lista) l.ancho = 0; map.trigg
 
 const casilla = document.querySelector('#letreros')
 const esconder = l => { if (l.visto) { l.visto = false; l.b.style.display = 'none' } }
+let firma = ''
 function pintar() {
+  // a still view with moving cars draws many frames in which no label changes
+  const f = [firmaVista(), casilla.checked, document.body.className, innerWidth, innerHeight, lista[0].ancho, performance.now() / 1000 | 0].join()
+  if (f === firma) return
+  firma = f
   const zoom = map.getZoom(), W = map.getContainer().clientWidth, H = map.getContainer().clientHeight, andando = document.body.classList.contains('caminando')
   if (zoom < 13 || !casilla.checked) { lista.forEach(esconder); return }
   const listos = []

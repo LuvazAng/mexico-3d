@@ -6,14 +6,14 @@
     <meta name="description" content="Visor 3D abierto del estado de Morelos: edificios y calles de sus 36 municipios sobre relieve real.">
     <title>Morelos 3D · México 3D</title>
     <link rel="icon" href="../marca.svg">
-    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
-    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com"><link rel="preload" as="fetch" crossorigin href="./monumentos/indice.json">
-    <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }</script>
-    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"><link rel="modulepreload" href="./ciudad.js"><link rel="modulepreload" href="./trafico.js"><link rel="modulepreload" href="./hora.js">
+    <link rel="stylesheet" href="./vendor/maplibre-gl.css">
+    <script type="importmap">{ "imports": { "three": "./vendor/three.js" } }</script>
+    <link rel="preload" as="script" href="./vendor/maplibre-gl.js"><link rel="modulepreload" href="./vendor/three.js"><link rel="modulepreload" href="./ciudad.js"><link rel="modulepreload" href="./trafico.js"><link rel="modulepreload" href="./hora.js"><link rel="modulepreload" href="./relieve/teselas.js"><link rel="modulepreload" href="./relieve/ligeras.js">
+    <script src="./datos.js"></script>
     <style>
       @font-face {
         font-family: Manrope;
-        src: url('https://cdn.jsdelivr.net/fontsource/fonts/manrope:vf@latest/latin-wght-normal.woff2');
+        src: url('./vendor/manrope.woff2');
         font-weight: 200 800;
         font-display: swap;
       }
@@ -82,7 +82,9 @@
         position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
         background: var(--ink); color: #faf8f4; font-size: 14px; gap: 10px; flex-direction: column;
       }
-      #loading.done { display: none }
+      #loading.done { opacity: 0; visibility: hidden; transition: opacity .35s, visibility .35s }
+      #loading i { display: block; width: min(240px, 60vw); height: 4px; margin: 14px auto 0; border-radius: 2px; overflow: hidden; background: rgba(250,248,244,.18) }
+      #loading i::after { content: ''; display: block; height: 100%; border-radius: 2px; background: var(--gold); transform-origin: left; transform: scaleX(var(--va, .08)); transition: transform .4s ease-out }
       @media (max-width: 1080px) {
         .title { display: none }
       }
@@ -202,7 +204,7 @@
   </head>
   <body>
     <div id="map"></div>
-    <div id="loading"><strong data-i18n="loading">Cargando Morelos en 3D…</strong></div>
+    <div id="loading"><strong data-i18n="loading">Cargando Morelos en 3D…</strong><i aria-hidden="true"></i></div>
     <header>
       <a class="back" href="../#proyecto-morelos">&larr; México 3D</a>
       <div class="header-right">
@@ -281,11 +283,12 @@
     <div id="viaje" role="status" hidden data-i18n="freeArriving">Llegando…</div>
     <div id="search"><input type="search" placeholder="Buscar escuela, parque, iglesia…" aria-label="Buscar lugar" data-i18n-placeholder="searchPlaceholder" data-i18n-aria-label="searchAriaLabel"><ul id="results"></ul></div>
     <script src="./i18n.js"></script>
-    <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
-    <script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
-    <script src="./datos.js"></script>
+    <script src="./vendor/maplibre-gl.js"></script>
+    <script src="./vendor/pmtiles.js"></script>
     <script>
       const i18n = window.morelosI18n
+      const avance = k => document.querySelector('#loading i').style.setProperty('--va', k)
+      avance(.4)
       const MORELOS = [[-99.495, 18.332], [-98.633, 19.132]] // the whole state
       // room for what covers the map, so the state is centred in the part that can be seen
       const margen = () => {
@@ -302,20 +305,9 @@
       maplibregl.addProtocol('pmtiles', protocolo.tile)
       for (const f of ['morelos', 'vias']) protocolo.add(archivoTeselas(new URL(`./${f}.pmtiles`, location.href).href))
       // elevation tiles; the few that were changed under the archaeological zones come from this site
-      maplibregl.addProtocol('relieve', async ({ url }, { signal }) => {
-        const { relieve } = await import('./relieve/teselas.js')
-        const r = await fetch(relieve(url.slice(10)), { signal })
-        if (!r.ok) throw new Error('DEM ' + r.status)
-        return { data: await r.arrayBuffer() }
-      })
+      // (a copy: maplibre hands the data over to its own workers)
+      maplibregl.addProtocol('relieve', async ({ url }) => ({ data: (await window.leerRelieve(url.slice(10))).slice(0) }))
 
-      const TIPOS = {
-        escuela: ['Escuelas', '#4a78b5'], salud: ['Salud', '#c2474f'], culto: ['Templos', '#8b5a9f'],
-        gobierno: ['Gobierno', '#8b2243'], cultura: ['Cultura e historia', '#c98a1b'], mercado: ['Mercados', '#d9702e'],
-        comercio: ['Comercio', '#b98563'], transporte: ['Transporte', '#4f6d7a'], industria: ['Industria', '#6d6a75'],
-        verde: ['Parques y áreas verdes', '#8fb062'], bosque: ['Bosque', '#7f9f5c'], deporte: ['Canchas', '#7fae7a'],
-        panteon: ['Panteones', '#a9b59a'], plaza: ['Plazas', '#d8c9a8'], agua: ['Agua', '#7fb4cf'], montana: ['Cerros y cuevas', '#7a6a52'],
-      }
       const color = fallback => ['match', ['get', 'tipo'], ...Object.entries(TIPOS).flatMap(([k, v]) => [k, v[1]]), fallback]
       const sources = {
         terrain: {
@@ -325,9 +317,12 @@
           attribution: 'Tilezen Joerd',
         },
       }
+      // Its own source: maplibre paints the whole ground again on every frame when the terrain shares its source with a hidden layer
+      sources.sombreado = { ...sources.terrain }
       const layers = [
         { id: 'fondo', type: 'background', paint: { 'background-color': '#e7ddc8' } },
-        { id: 'hillshade', type: 'hillshade', source: 'terrain', paint: { 'hillshade-exaggeration': .3 } },
+        // relief shading is for the wide view: among the houses it hardly shows, and each tile stops the page a moment
+        { id: 'hillshade', type: 'hillshade', source: 'sombreado', maxzoom: 16, paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 14.5, .3, 16, 0] } },
       ]
       sources.morelos = { type: 'vector', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>', url: 'pmtiles://' + new URL('./morelos.pmtiles', location.href).href }
       // same file, own source: a tile waits for the label fonts, and streets should not wait with it
@@ -407,8 +402,7 @@
         }
         onRemove(map) { map.off('move', this.pintar); this.caja.remove() }
       }
-      // it opens on the historic centre of Cuernavaca, seen from the south-west; the house button shows the whole state
-      const CENTRO = { center: innerWidth <= 700 ? [-99.2355, 18.9209] : [-99.2359, 18.9211], zoom: innerWidth <= 700 ? 16.2 : 16.9, pitch: 58, bearing: 32 }
+      // it opens on the historic centre of Cuernavaca, seen from the south-west; the house button shows the whole state (CENTRO, in datos.js)
       const MAX_ZOOM = 25, MAX_INCLINA = 80
       const map = new maplibregl.Map({
         container: 'map',
@@ -467,6 +461,7 @@
       // 'load' and 'idle' can wait forever on a slow tile, so the map shows on its first useful frame
       const listo = () => document.querySelector('#loading').classList.add('done')
       map.once('load', listo)
+      map.once('style.load', () => avance(.7))
       // the first streets are enough to start looking around: the rest keeps arriving
       const primera = e => { if (e.tile && (e.sourceId === 'morelos' || e.sourceId === 'vias')) { map.off('data', primera); map.once('render', listo) } }
       map.on('data', primera)
@@ -581,7 +576,7 @@
       map.once('load', () => { relieve = true; if (pendiente) volar(pendiente) })
       setTimeout(listo, 4000)
       // a low camera sees very far: what is far away comes from coarser tiles, and few of them
-      map.on('style.load', () => { for (const s of ['terrain', 'morelos', 'vias']) map.setSourceTileLodParams(ligero ? 12 : 10, ligero ? 1 : 1.6, s) })
+      map.on('style.load', () => { for (const s of ['terrain', 'sombreado', 'morelos', 'vias']) map.setSourceTileLodParams(ligero ? 12 : 10, ligero ? 1 : 1.6, s) })
       map.on('style.load', () => map.setSky({
         'sky-color': '#8ec3ee', 'horizon-color': '#f3e3c8', 'fog-color': '#e9dfcc',
         'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .85,
@@ -656,7 +651,7 @@
         if (innerWidth <= 700) plegar(true)
         volar({ center: m.centro, zoom, pitch: 66, bearing: m.rumbo, alza: zoom > CERCANO ? m.alto * .4 : 0 })
       }
-      fetch('./monumentos/indice.json').then(r => r.json()).then(monumentos => {
+      indiceMonumentos.then(monumentos => {
         for (const m of monumentos) {
           const li = document.createElement('li'), btn = document.createElement('button')
           btn.type = 'button'

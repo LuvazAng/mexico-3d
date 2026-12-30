@@ -1,7 +1,7 @@
 // Free mode: walk around Morelos with a character and talk to people who tell checked facts.
 // The people are made up; what they tell comes from personajes.json, with its source.
 /* global MAX_INCLINA, MAX_ZOOM, map, maplibregl, caminando, libre, detener, popup */
-import { THREE, teselas, indice, escena, conBruma, aEscena, suelo, sueloZona, comun, unidadDe, cadaCuadro, tocables, cubiertas, peaton } from './ciudad.js'
+import { THREE, teselas, indice, escena, conBruma, aEscena, suelo, sueloZona, comun, unidadDe, cadaCuadro, tocables, cubiertas, peaton, compilar } from './ciudad.js'
 
 export const personajes = await fetch('./personajes.json').then(r => { if (!r.ok) throw new Error('personajes ' + r.status); return r.json() })
 const $ = s => document.querySelector(s), RAD = Math.PI / 180
@@ -109,6 +109,9 @@ const gente = personajes.map(info => {
   return { info, g, marca, puesto: '', lista: false, fase: Math.random() * 6 }
 })
 
+let vestidos = false
+compilar().then(() => { vestidos = true; map.triggerRepaint() })
+
 // ---------- what stops a walker ----------
 const CELDA = 16
 function rejilla(t) {
@@ -149,7 +152,7 @@ function acomodar() {
   const clave = [...teselas.keys()].join() + unidadDe().ancla.x
   for (const q of gente) {
     // too small to be seen from higher up
-    q.g.visible = q.lista && map.getZoom() >= 17
+    q.g.visible = vestidos && q.lista && map.getZoom() >= 17
     if (q.puesto === clave) continue
     q.puesto = clave
     const [x, z] = aEscena(merc(q.info.centro))
@@ -157,7 +160,7 @@ function acomodar() {
     const p = hueco(x, z)
     q.g.position.set(p[0], altura(aMapa(...p).toLngLat(), ...p), p[1])
     q.lista = true
-    q.g.visible = map.getZoom() >= 17
+    q.g.visible = vestidos && map.getZoom() >= 17
   }
 }
 let yo = null, pos = null, estado = null, cerca = null, hablando = null

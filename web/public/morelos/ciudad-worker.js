@@ -1,10 +1,7 @@
 // Turns one z14 vector tile into ready to draw city geometry, in metres and off the main thread.
 // Geometry is built once per tile, so nothing changes size or shape while the camera zooms.
-import { PMTiles } from 'https://cdn.jsdelivr.net/npm/pmtiles@4.3.0/+esm'
-import { VectorTile } from 'https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@2.0.3/+esm'
-import Pbf from 'https://cdn.jsdelivr.net/npm/pbf@4.0.1/+esm'
-import earcut from 'https://cdn.jsdelivr.net/npm/earcut@3.0.1/+esm'
-import { relieve as relieveDe } from './relieve/teselas.js'
+// It also unpacks the landmark models, so neither job stops the page.
+import { PMTiles, VectorTile, Pbf, earcut } from './vendor/obrero.js'
 
 const Z = 14, EXT = 4096, TROZOS = 4, HONDO = 6, CIRC = 40075016.686
 let mapa, vias, limpia, colores, jardines, puentes
@@ -12,7 +9,8 @@ let mapa, vias, limpia, colores, jardines, puentes
 // the page downloads for both, see datos.js
 const esperan = new Map()
 let turno = 0
-const archivo = url => new PMTiles({ getKey: () => url, getBytes: (inicio, largo) => new Promise((si, no) => { esperan.set(++turno, [si, no]); postMessage({ rango: turno, url, inicio, largo }) }) })
+const pedir = que => new Promise((si, no) => { esperan.set(++turno, [si, no]); postMessage({ rango: turno, ...que }) })
+const archivo = url => new PMTiles({ getKey: () => url, getBytes: (inicio, largo) => pedir({ url, inicio, largo }) })
 
 onmessage = async ({ data }) => {
   if (data.rango) {
@@ -32,6 +30,13 @@ onmessage = async ({ data }) => {
     }))
     // the city still works without the garden detail
     jardines = fetch(data.inicio.jardines).then(r => r.ok ? r.json() : null).catch(() => null)
+    return
+  }
+  if (data.modelo) {
+    try {
+      const m = await modelo(data.url)
+      postMessage({ modelo: data.modelo, ...m }, [m.pos.buffer, m.nor.buffer, m.dat.buffer, m.idx.buffer])
+    } catch (error) { postMessage({ modelo: data.modelo, error: String(error) }) }
     return
   }
   try {
@@ -63,8 +68,7 @@ async function relieve(x, y) {
   const N = 512, h = new Float32Array(N * N)
   await Promise.all([0, 1, 2, 3].map(async k => {
     const ox = k & 1, oy = k >> 1
-    const blob = await fetch(relieveDe(`15/${x * 2 + ox}/${y * 2 + oy}`)).then(r => { if (!r.ok) throw new Error('DEM ' + r.status); return r.blob() })
-    const img = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+    const img = await createImageBitmap(new Blob([await pedir({ relieve: `15/${x * 2 + ox}/${y * 2 + oy}` })]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
     const g = new OffscreenCanvas(256, 256).getContext('2d', { willReadFrequently: true })
     g.drawImage(img, 0, 0)
     const d = g.getImageData(0, 0, 256, 256).data
@@ -76,14 +80,22 @@ async function relieve(x, y) {
   return h
 }
 
+// one block of the city; the arrays double when they fill up, which is several times faster than pushing
 class Trozo {
-  constructor() { this.n = 0; this.pos = []; this.nor = []; this.uv = []; this.col = []; this.idx = []; this.ini = []; this.info = [] }
+  constructor() { this.n = this.ni = 0; this.pos = new Float32Array(12288); this.nor = new Int8Array(16384); this.uv = new Uint16Array(16384); this.col = new Uint8Array(16384); this.idx = new Uint32Array(8192); this.ini = []; this.info = [] }
   vert(x, y, z, nx, ny, nz, clase, u, L, v, H, c, s) {
-    this.pos.push(x, y, z)
-    this.nor.push(nx * 127, ny * 127, nz * 127, clase)
-    this.uv.push(Math.min(u * 100, 65535), Math.min(L * 100, 65535), Math.max(0, v * 100 + 2000), H * 100)
-    this.col.push(c[0], c[1], c[2], s * 255)
-    return this.n++
+    const n = this.n++, a = n * 3, b = n * 4
+    if (a === this.pos.length) for (const k of ['pos', 'nor', 'uv', 'col']) { const viejo = this[k]; this[k] = new viejo.constructor(viejo.length * 2); this[k].set(viejo) }
+    const { pos, nor, uv, col } = this
+    pos[a] = x; pos[a + 1] = y; pos[a + 2] = z
+    nor[b] = nx * 127; nor[b + 1] = ny * 127; nor[b + 2] = nz * 127; nor[b + 3] = clase
+    uv[b] = Math.min(u * 100, 65535); uv[b + 1] = Math.min(L * 100, 65535); uv[b + 2] = Math.max(0, v * 100 + 2000); uv[b + 3] = H * 100
+    col[b] = c[0]; col[b + 1] = c[1]; col[b + 2] = c[2]; col[b + 3] = s * 255
+    return n
+  }
+  tri(a, b, c) {
+    if (this.ni + 3 > this.idx.length) { const viejo = this.idx; this.idx = new Uint32Array(viejo.length * 2); this.idx.set(viejo) }
+    this.idx[this.ni++] = a; this.idx[this.ni++] = b; this.idx[this.ni++] = c
   }
 }
 
@@ -101,7 +113,8 @@ async function tesela(tx, ty) {
   }
   const aTesela = ([lng, la]) => ({ x: ((lng + 180) / 360 * n - tx) * EXT, y: ((0.5 - Math.asinh(Math.tan(la * Math.PI / 180)) / (2 * Math.PI)) * n - ty) * EXT })
   const zonas = lista => lista.map(p => p.map(aTesela)).filter(p => p.some(q => q.x > -400 && q.x < EXT + 400 && q.y > -400 && q.y < EXT + 400))
-  const quitar = zonas(limpia)
+  const quitar = zonas(limpia).map(r => ({ r, x0: Math.min(...r.map(p => p.x)), x1: Math.max(...r.map(p => p.x)), y0: Math.min(...r.map(p => p.y)), y1: Math.max(...r.map(p => p.y)) }))
+  const quitado = (x, y) => quitar.some(q => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1 && dentro(x, y, q.r))
 
   const trozos = Array.from({ length: TROZOS * TROZOS }, () => new Trozo())
   const poligonos = f => {
@@ -123,7 +136,7 @@ async function tesela(tx, ty) {
     }
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
     if (cx < 0 || cx >= EXT || cy < 0 || cy >= EXT) return
-    if (quitar.some(q => dentro(cx, cy, q))) return
+    if (quitado(cx, cy)) return
     const t = trozos[(cy * TROZOS / EXT | 0) * TROZOS + (cx * TROZOS / EXT | 0)], suelo = (e0 + e1) / 2
     const pie = base > 0 ? suelo + base : suelo - HONDO - (e1 - e0) / 2, cima = suelo + H + semilla * 0.15 // tells overlapping roofs apart
     const pretil = clase === 0 && (x1 - x0) * m > 5 ? 0.45 : 0
@@ -137,7 +150,7 @@ async function tesela(tx, ty) {
       t.vert(X(p.x), pie, X(p.y), nx, 0, nz, clase, L, L, v0, H - base, muro, semilla)
       t.vert(X(p.x), cima, X(p.y), nx, 0, nz, clase, L, L, H - base, H - base, muro, semilla)
       t.vert(X(q.x), cima, X(q.y), nx, 0, nz, clase, 0, L, H - base, H - base, muro, semilla)
-      t.idx.push(k, k + 1, k + 2, k, k + 2, k + 3)
+      t.tri(k, k + 1, k + 2); t.tri(k, k + 2, k + 3)
     }
     const plano = [], hs = []
     anillos.forEach((a, i) => { if (i) hs.push(plano.length / 2); for (const p of a) plano.push(p.x, p.y) })
@@ -147,8 +160,8 @@ async function tesela(tx, ty) {
     for (let i = 0; i < tri.length; i += 3) {
       const [a, b, c] = [tri[i], tri[i + 1], tri[i + 2]]
       const s = (plano[b * 2] - plano[a * 2]) * (plano[c * 2 + 1] - plano[a * 2 + 1]) - (plano[c * 2] - plano[a * 2]) * (plano[b * 2 + 1] - plano[a * 2 + 1])
-      if (s > 0) t.idx.push(k + a, k + c, k + b)
-      else t.idx.push(k + a, k + b, k + c)
+      if (s > 0) t.tri(k + a, k + c, k + b)
+      else t.tri(k + a, k + b, k + c)
     }
     // rooftop water tank, as on most homes in Morelos
     const superficie = area2(r) / 2 * m * m
@@ -160,7 +173,7 @@ async function tesela(tx, ty) {
         t.vert(ox + o * R * 0.92, y + 1.35, oz + s * R * 0.92, o * 0.8, 0.6, s * 0.8, 2, 0, 0, 0, 1, c, semilla)
       }
       const p = t.vert(ox, y + 1.65, oz, 0, 1, 0, 2, 0, 0, 0, 1, c, semilla)
-      for (let i = 0; i < N; i++) { const j = b + i * 2; t.idx.push(j, j + 1, j + 3, j, j + 3, j + 2, j + 1, p, j + 3) }
+      for (let i = 0; i < N; i++) { const j = b + i * 2; t.tri(j, j + 1, j + 3); t.tri(j, j + 3, j + 2); t.tri(j + 1, p, j + 3) }
     }
   }
 
@@ -184,7 +197,7 @@ async function tesela(tx, ty) {
     for (const a of poligonos(f)) {
       if (repetido(a[0])) continue
       huellas.push(a[0])
-      if (!quitar.some(q => dentro((a[0][0].x + a[0][a[0].length >> 1].x) / 2, (a[0][0].y + a[0][a[0].length >> 1].y) / 2, q))) solido(a[0], p.height)
+      if (!quitado((a[0][0].x + a[0][a[0].length >> 1].x) / 2, (a[0][0].y + a[0][a[0].length >> 1].y) / 2)) solido(a[0], p.height)
       // booths and sheds carry the generic estimate of a whole house, which made them look like towers
       const H = p.estimated && area2(a[0]) / 2 * m * m < 36 ? Math.min(p.height, 3.2) : p.height
       const s = ruido(Math.round(a[0][0].x / 4) + tx * 1024 % 977, Math.round(a[0][0].y / 4) + ty * 1024 % 983)
@@ -373,7 +386,7 @@ async function tesela(tx, ty) {
   const pieza = (anillos, H, c) => volumen(anillos, 0, H, rgb(c), rgb(c), 2, [H, 1, 'detalle'], 0.5)
   for (const [lng, lat, r10, borda] of jar?.fuentes ?? []) {
     const c = aTesela([lng / 1e6, lat / 1e6]), r = r10 / 10, piedra = borda ? '#b4523f' : '#bfae92'
-    if (!cerca([c]) || quitar.some(q => dentro(c.x, c.y, q))) continue
+    if (!cerca([c]) || quitado(c.x, c.y)) continue
     pieza([disco(c, r), disco(c, r - 0.35).reverse()], 0.7, piedra)
     pieza([disco(c, r - 0.35)], 0.5, '#5fa79c')
     pieza([disco(c, 0.32, 8)], 1.5, '#d9cdb6')
@@ -406,7 +419,7 @@ async function tesela(tx, ty) {
   // plants: x, y, z, scale, r, g, b, turn; grouped in a grid of cells so only the near ones are drawn
   const VERDES = ['#4c7a38', '#5f9043', '#3f6b35', '#74994c', '#557f3c'].map(rgb), FLOR = ['#9a86b4', '#9a86b4', '#c47a4c', '#b8688c'].map(rgb)
   const celdas = Array.from({ length: 64 }, () => []), matas = Array.from({ length: 32 * 32 }, () => []), paso = 9.5 / m, vistos = new Set()
-  const techado = (x, y) => quitar.some(r => dentro(x, y, r)) || ocupado.get((x / LC | 0) * 1000 + (y / LC | 0))?.some(r => dentro(x, y, r))
+  const techado = (x, y) => quitado(x, y) || ocupado.get((x / LC | 0) * 1000 + (y / LC | 0))?.some(r => dentro(x, y, r))
   const plantar = (donde, x, y, s, c, giro, n = 8) => donde[(y * n / EXT | 0) * n + (x * n / EXT | 0)].push(X(x), alto(x, y), X(y), s, c[0] / 255, c[1] / 255, c[2] / 255, giro)
   // surveyed trees first, moved aside when the point falls on a walk
   const reales = [], arb = jar?.arboles ?? []
@@ -589,8 +602,8 @@ async function tesela(tx, ty) {
   const buffers = [alturas.buffer]
   const mallas = trozos.filter(t => t.n).map(t => {
     const r = {
-      pos: new Float32Array(t.pos), nor: Int8Array.from(t.nor), uv: Uint16Array.from(t.uv), col: Uint8Array.from(t.col),
-      idx: t.n > 65535 ? new Uint32Array(t.idx) : new Uint16Array(t.idx), ini: new Uint32Array(t.ini), info: t.info,
+      pos: t.pos.slice(0, t.n * 3), nor: t.nor.slice(0, t.n * 4), uv: t.uv.slice(0, t.n * 4), col: t.col.slice(0, t.n * 4),
+      idx: t.n > 65535 ? t.idx.slice(0, t.ni) : Uint16Array.from(t.idx.subarray(0, t.ni)), ini: new Uint32Array(t.ini), info: t.info,
     }
     buffers.push(r.pos.buffer, r.nor.buffer, r.uv.buffer, r.col.buffer, r.idx.buffer, r.ini.buffer)
     return r
@@ -603,4 +616,45 @@ async function tesela(tx, ty) {
   buffers.push(plantas.pts.buffer, plantas.ini.buffer, plantas.alto.buffer)
   for (const q of [puente.obra, puente.pintura, rutas]) if (q) for (const v of Object.values(q)) buffers.push(v.buffer)
   return { datos: { puente, plantas, jardin, matas: matasListas, x: tx, y: ty, lado: EXT * m, mallas, arboles, rutas, alturas }, buffers }
+}
+
+// ---------- landmarks ----------
+// the detailed level comes compressed; its decoder is only fetched when the first one is needed
+let decodificador
+const descomprimir = () => decodificador ??= import('./vendor/meshopt_decoder.js').then(async m => { await m.MeshoptDecoder.ready; return m.MeshoptDecoder })
+async function modelo(url) {
+  const buf = await fetch(url).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer() })
+  const largo = new DataView(buf).getUint32(12, true), bin = 28 + largo
+  const j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, largo))), partes = j.meshes[0].primitives
+  const dec = j.extensionsUsed?.includes('EXT_meshopt_compression') && await descomprimir()
+  const vistas = j.bufferViews.map(v => {
+    const q = v.extensions?.EXT_meshopt_compression
+    if (!q) return { b: buf, o: bin + (v.byteOffset ?? 0), paso: v.byteStride }
+    const sal = new Uint8Array(q.count * q.byteStride)
+    dec.decodeGltfBuffer(sal, q.count, q.byteStride, new Uint8Array(buf, bin + (q.byteOffset ?? 0), q.byteLength), q.mode, q.filter)
+    return { b: sal.buffer, o: 0, paso: q.mode === 'ATTRIBUTES' ? q.byteStride : 0 }
+  })
+  const TIPO = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }
+  const acc = i => { const a = j.accessors[i], v = vistas[a.bufferView], T = TIPO[a.componentType]; return { n: a.count, o: (a.byteOffset ?? 0) / T.BYTES_PER_ELEMENT, k: v.paso ? v.paso / T.BYTES_PER_ELEMENT : 0, d: new T(v.b, v.o, Math.floor((v.paso ? v.paso * a.count : a.count * T.BYTES_PER_ELEMENT * (a.type === 'VEC3' ? 3 : 1)) / T.BYTES_PER_ELEMENT)) } }
+  const { scale: e = [1, 1, 1], translation: t0 = [0, 0, 0] } = j.nodes[0]
+  let nv = 0, ni = 0
+  for (const p of partes) { nv += j.accessors[p.attributes.POSITION].count; ni += j.accessors[p.indices].count }
+  const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), dat = new Uint8Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni)
+  // materials by name; the page gives each one its place in the shared palette
+  const materiales = []
+  let v = 0, i = 0
+  for (const p of partes) {
+    const A = p.attributes, a = acc(A.POSITION), b = acc(A.NORMAL), c = acc(p.indices), s = A._AO === undefined ? null : acc(A._AO), mat = j.materials[p.material]
+    let m = materiales.findIndex(q => q[0] === mat.name)
+    if (m < 0) m = materiales.push([mat.name, mat.pbrMetallicRoughness.baseColorFactor.slice(0, 3)]) - 1
+    const ka = a.k || 3, kb = b.k || 4
+    for (let k = 0; k < a.n; k++) {
+      for (let q = 0; q < 3; q++) { pos[(v + k) * 3 + q] = a.d[a.o + k * ka + q] * e[q] + t0[q]; nor[(v + k) * 4 + q] = b.d[b.o + k * kb + q] }
+      dat[(v + k) * 4] = m
+      dat[(v + k) * 4 + 1] = s ? s.d[s.o + k * (s.k || 1)] : 235
+    }
+    for (let k = 0; k < c.n; k++) idx[i + k] = c.d[c.o + k] + v
+    v += a.n; i += c.n
+  }
+  return { pos, nor, dat, idx, materiales }
 }
