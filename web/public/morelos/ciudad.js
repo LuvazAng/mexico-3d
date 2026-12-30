@@ -331,7 +331,7 @@ function subir() {
 const camaraEn = new THREE.Vector3()
 
 function recibir(data) {
-  if (data.error) { console.warn('city tile', data.clave, data.error); falladas.set(data.clave, performance.now()); return }
+  if (data.error) { console.warn('city tile', data.clave, data.error); falladas.set(data.clave, performance.now()); setTimeout(elegir, 15100); return }
   const grupo = new THREE.Group(), nuevas = []
   for (const m of data.mallas) {
     const g = new THREE.BufferGeometry(), nor = new THREE.BufferAttribute(m.nor, 4, true)

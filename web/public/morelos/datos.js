@@ -30,6 +30,13 @@ setTimeout(async () => {
 }, 20000)
 
 // ---------- files that the map and the workers share ----------
+// a connection that drops for a moment must not leave a hole in the city
+const bajar = async (url, opciones, veces = 3) => {
+  for (let i = 1; ; i++) {
+    try { return await fetch(url, opciones) } catch (error) { if (i === veces) throw error }
+    await new Promise(r => setTimeout(r, 250 * i))
+  }
+}
 const recordar = (mapa, clave, max, traer) => {
   let p = mapa.get(clave)
   if (p) { mapa.delete(clave); mapa.set(clave, p); return p }
@@ -44,7 +51,8 @@ const pedidos = new Map(), versiones = new Map()
 window.leerRango = (url, inicio, largo) => recordar(pedidos, url + '|' + inicio + '|' + largo, 160, async () => {
   let etag
   const traer = async () => {
-    const r = await fetch(url, { headers: { Range: `bytes=${inicio}-${inicio + largo - 1}` } })
+    // the browser's own cache fails at times with many pieces of one file at once; conMemoria does its work
+    const r = await bajar(url, { cache: 'no-store', headers: { Range: `bytes=${inicio}-${inicio + largo - 1}` } })
     if (r.status !== 206 && !r.ok) throw new Error('tiles ' + r.status)
     const data = await r.arrayBuffer()
     etag = r.headers.get('ETag') || undefined
@@ -60,7 +68,7 @@ window.archivoTeselas = url => new pmtiles.PMTiles({ getKey: () => url, getBytes
 const alturas = new Map(), dondeRelieve = Promise.all([import('./relieve/teselas.js'), import('./relieve/ligeras.js')])
 window.leerRelieve = clave => recordar(alturas, clave, 120, async () => {
   const [{ relieve }, { ligeras }] = await dondeRelieve, url = ligeras.has(clave) ? new URL(`./relieve/${clave}.webp`, location.href).href : relieve(clave)
-  const traer = async () => { const r = await fetch(url); if (!r.ok) throw new Error('DEM ' + r.status); return r.arrayBuffer() }
+  const traer = async () => { const r = await bajar(url); if (!r.ok) throw new Error('DEM ' + r.status); return r.arrayBuffer() }
   return url.startsWith(location.origin) ? traer() : conMemoria(url, traer)
 })
 
