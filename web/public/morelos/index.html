@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="./vendor/maplibre-gl.css">
     <script type="importmap">{ "imports": { "three": "./vendor/three.js" } }</script>
     <link rel="preload" as="script" href="./vendor/maplibre-gl.js"><link rel="modulepreload" href="./vendor/three.js"><link rel="modulepreload" href="./ciudad.js"><link rel="modulepreload" href="./trafico.js"><link rel="modulepreload" href="./hora.js"><link rel="modulepreload" href="./relieve/teselas.js"><link rel="modulepreload" href="./relieve/ligeras.js">
+    <script src="./visita.js"></script>
     <script src="./datos.js"></script>
     <style>
       @font-face {
@@ -188,6 +189,9 @@
       #charla .cerrar { all: unset; position: absolute; top: 6px; right: 8px; width: 36px; height: 36px; text-align: center; font-size: 22px; line-height: 36px; cursor: pointer }
       #charla button:focus-visible, #hud button:focus-visible, #hud summary:focus-visible, #platicar:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
       #viaje { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; font-size: 15px; color: #faf8f4; background: var(--ink) }
+      #pausa { position: fixed; left: 16px; right: 16px; bottom: 34px; z-index: 6; max-width: 360px; margin: auto; padding: 16px 18px; text-align: center; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25) }
+      #pausa p { margin: 0 0 12px; line-height: 1.4 }
+      #pausa button { width: 100%; min-height: 44px; font: inherit; font-weight: 750; color: #faf8f4; background: var(--ink); border: 0; border-radius: 9px; cursor: pointer }
       #palanca { display: none; position: fixed; left: 24px; bottom: 44px; z-index: 3; width: 116px; height: 116px; border-radius: 50%; background: rgba(31,36,33,.38); border: 2px solid rgba(250,248,244,.7); touch-action: none; user-select: none; -webkit-user-select: none }
       #palanca i { position: absolute; inset: 32px; border-radius: 50%; background: rgba(250,248,244,.92); pointer-events: none }
       @media (pointer: coarse) {
@@ -281,6 +285,7 @@
       <div class="pie"><span class="hoja"></span><button type="button" class="sigue"></button></div>
     </section>
     <div id="viaje" role="status" hidden data-i18n="freeArriving">Llegando…</div>
+    <section id="pausa" role="alertdialog" aria-labelledby="pausada" hidden><p id="pausada" data-i18n="pausedText">El celular pausó la ciudad para liberar memoria.</p><button type="button" data-i18n="pausedOpen">Abrir de nuevo</button></section>
     <div id="search"><input type="search" placeholder="Buscar escuela, parque, iglesia…" aria-label="Buscar lugar" data-i18n-placeholder="searchPlaceholder" data-i18n-aria-label="searchAriaLabel"><ul id="results"></ul></div>
     <script src="./i18n.js"></script>
     <script src="./vendor/maplibre-gl.js"></script>
@@ -298,7 +303,8 @@
       }
       // on a phone the open panel would cover the state
       const cabeza = document.querySelector('#legend .cabeza')
-      const plegar = si => cabeza.setAttribute('aria-expanded', !si)
+      const panelAtras = visita.atras(() => plegar(true))
+      const plegar = si => { cabeza.setAttribute('aria-expanded', !si); if (innerWidth <= 700) panelAtras(!si) }
       cabeza.onclick = () => plegar(cabeza.getAttribute('aria-expanded') === 'true')
       if (innerWidth <= 700) plegar(true)
       const protocolo = new pmtiles.Protocol()
@@ -410,6 +416,20 @@
         // more than 1.5 device pixels per point costs a lot and shows little
         pixelRatio: Math.min(devicePixelRatio, ligero ? 1 : 1.5), canvasContextAttributes: { antialias: !ligero },
         style: { version: 8, glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf', sources, terrain: { source: 'terrain', exaggeration: 1 }, layers },
+      })
+      visita.calmar(map)
+      visita.vigilar(map.getCanvas(), () => {
+        const caminando = document.body.classList.contains('caminando')
+        return { center: map.getCenter().toArray(), zoom: caminando ? 17.5 : map.getZoom(), pitch: caminando ? 55 : map.getPitch(), bearing: map.getBearing(), alza, caminando }
+      })
+      // The ground is painted on textures with twice the detail of the screen. On a phone that is a third of a gigabyte
+      // and doesn't show, so there they are half as wide.
+      if (ligero) map.on('terrain', () => {
+        if (!map.terrain) return
+        map.terrain.qualityFactor = 1
+        const { renderToTexture } = map.painter
+        renderToTexture.destruct()
+        map.painter.renderToTexture = new renderToTexture.constructor(map.painter, map.terrain)
       })
       map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
       const libre = si => {
@@ -573,6 +593,8 @@
         paso(inicio)
       }
       for (const tipo of ['mousedown', 'wheel', 'touchstart']) map.getContainer().addEventListener(tipo, detener, { capture: true, passive: true })
+      // a view close to a landmark looks above the ground, which the map only knows after loading it
+      if (visita.vista?.alza) volar(visita.vista)
       map.once('load', () => { relieve = true; if (pendiente) volar(pendiente) })
       setTimeout(listo, 4000)
       // a low camera sees very far: what is far away comes from coarser tiles, and few of them
@@ -597,7 +619,9 @@
         }
       }
 
-      const popup = new maplibregl.Popup({ closeOnClick: false, offset: 8 })
+      const popup = new maplibregl.Popup({ closeOnClick: false, offset: 8 }), popupAtras = visita.atras(() => popup.remove())
+      popup.on('open', () => popupAtras(true))
+      popup.on('close', () => popupAtras(false))
       const ficha = (lngLat, title, detail) => {
         const el = document.createElement('div'), b = document.createElement('strong'), s = document.createElement('div')
         b.textContent = title
@@ -745,6 +769,7 @@
         modo = await import('./libre.js')
         calle.disabled = false
         calle.onclick = () => modo.entrar()
+        if (visita.vista?.caminando) modo.entrar(visita.vista.center)
       }).catch(error => {
         calle.dataset.i18n = 'freeUnavailable'
         calle.textContent = i18n.t('freeUnavailable')

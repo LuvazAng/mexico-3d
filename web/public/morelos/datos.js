@@ -1,7 +1,7 @@
 // First thing the page runs: what several parts need, asked for once and as early as possible.
 // The city workers start here, so buildings are made while the map library is still arriving.
-/* global pmtiles */
-const CENTRO = { center: innerWidth <= 700 ? [-99.2355, 18.9209] : [-99.2359, 18.9211], zoom: innerWidth <= 700 ? 16.2 : 16.9, pitch: 58, bearing: 32 }
+/* global pmtiles, visita */
+const CENTRO = visita.vista ?? { center: innerWidth <= 700 ? [-99.2355, 18.9209] : [-99.2359, 18.9211], zoom: innerWidth <= 700 ? 16.2 : 16.9, pitch: 58, bearing: 32 }
 const TIPOS = {
   escuela: ['Escuelas', '#4a78b5'], salud: ['Salud', '#c2474f'], culto: ['Templos', '#8b5a9f'],
   gobierno: ['Gobierno', '#8b2243'], cultura: ['Cultura e historia', '#c98a1b'], mercado: ['Mercados', '#d9702e'],
