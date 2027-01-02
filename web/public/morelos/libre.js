@@ -1,6 +1,6 @@
 // Free mode: walk around Morelos with a character and talk to people who tell checked facts.
 // The people are made up; what they tell comes from personajes.json, with its source.
-/* global MAX_INCLINA, MAX_ZOOM, map, maplibregl, caminando, libre, detener, popup */
+/* global MAX_INCLINA, MAX_ZOOM, map, maplibregl, caminando, libre, detener, popup, visita */
 import { THREE, teselas, indice, escena, conBruma, aEscena, suelo, sueloZona, comun, unidadDe, cadaCuadro, tocables, cubiertas, peaton, compilar } from './ciudad.js'
 
 export const personajes = await fetch('./personajes.json').then(r => { if (!r.ok) throw new Error('personajes ' + r.status); return r.json() })
@@ -246,6 +246,7 @@ const avisar = () => {
 }
 
 // ---------- talk ----------
+const charlaAtras = visita.atras(callar)
 let hoja = 0
 const contar = () => { for (const q of document.querySelectorAll('.cuenta')) q.textContent = frase('countOf', { n: conocidos.size, total: personajes.length }) }
 export function hablar(info) {
@@ -260,6 +261,7 @@ export function hablar(info) {
   $('#charla .oficio').textContent = info.oficio + ' · ' + info.lugar
   siguiente()
   $('#charla').hidden = false
+  charlaAtras(true)
   $('#charla .sigue').focus({ preventScroll: true })
   avisar()
   map.triggerRepaint()
@@ -280,6 +282,7 @@ function decir() {
 function callar() {
   hablando = null
   $('#charla').hidden = true
+  charlaAtras(false)
   avisar()
 }
 $('#charla .sigue').onclick = siguiente
@@ -306,6 +309,7 @@ onChange(() => { contar(); avisar(); if (hablando) decir() })
 const MANIJAS = ['dragPan', 'dragRotate', 'touchZoomRotate', 'touchPitch', 'scrollZoom', 'keyboard', 'doubleClickZoom', 'boxZoom']
 const LETREROS = ['lugar-punto', 'lugar-nombre']
 const lejania = comun.uLejos.value.clone(), vistos = new Map()
+const caminoAtras = visita.atras(salir)
 let turno = 0
 export async function entrar(centro) {
   const mio = ++turno
@@ -320,6 +324,7 @@ export async function entrar(centro) {
     centro = map.getZoom() < 15 ? [-99.23436, 18.92172] : map.getZoom() < 18 && cerca[0] < 400 ? cerca[1] : [c.lng, c.lat]
   }
   document.body.classList.add('caminando')
+  caminoAtras(true)
   popup.remove()
   for (const m of MANIJAS) map[m].disable()
   map.setMaxPitch(85)
@@ -375,6 +380,7 @@ export function salir() {
   avisar()
   $('#viaje').hidden = true
   document.body.classList.remove('caminando')
+  caminoAtras(false)
   comun.uPaseo.value = 0
   comun.uLejos.value.copy(lejania)
   for (const [id, v] of vistos) map.setLayoutProperty(id, 'visibility', v)
