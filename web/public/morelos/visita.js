@@ -29,30 +29,34 @@ const visita = (() => {
   }
 
   // ---------- Back ----------
-  // Each open thing has a step in the history, from the first one to the last.
+  // What is open, from the first thing to the last, and how many steps it has in the history.
   const abiertos = []
-  let pasos = 0, saliendo = 0
-  // the page was loaded again and nothing is open, but the history remembers
-  if (history.state?.abiertos) history.replaceState({ ...history.state, abiertos: 0 }, '')
+  let pasos = 0, llegada = null, pendiente = false
+  const acomodar = () => {
+    pendiente = false
+    if (llegada !== null) return
+    // each step remembers how many things stay open when coming back to it
+    for (; pasos < abiertos.length; pasos++) { history.replaceState({ ...history.state, abiertos: pasos }, ''); history.pushState(null, '') }
+    if (pasos > abiertos.length) { llegada = abiertos.length; history.go(llegada - pasos) }
+  }
   addEventListener('popstate', ({ state }) => {
-    if (saliendo) { saliendo = 0; return }
-    // more steps than there were: someone followed a link
-    if (!abiertos.length || history.length > pasos) return
-    while (abiertos.length > (state?.abiertos ?? 0)) abiertos.pop()()
+    // steps taken from here. Something else may have opened meanwhile
+    if (llegada !== null) { pasos = llegada; llegada = null; return acomodar() }
+    // a step that remembers nothing is a link of the page
+    const quedan = state?.abiertos ?? abiertos.length
+    if (abiertos.length <= quedan) return
+    pasos = quedan
+    for (const cerrar of abiertos.splice(quedan).reverse()) cerrar()
   })
   // `cerrar` hides something. Call what this gives back with true when it shows and with false when it hides, however
-  // that happened. Repeating it does nothing.
+  // that happened. Repeating it does nothing, and what changes at the same moment counts together.
   const atras = cerrar => si => {
     const lugar = abiertos.indexOf(cerrar)
-    if (si && lugar < 0) {
-      abiertos.push(cerrar)
-      history.pushState({ ...history.state, abiertos: abiertos.length }, '')
-      pasos = history.length
-    }
-    if (si || lugar < 0) return
-    abiertos.splice(lugar, 1)
-    // several things can close at once: their steps go together
-    if (!saliendo++) queueMicrotask(() => history.go(-saliendo))
+    if (si === lugar >= 0) return
+    if (si) abiertos.push(cerrar)
+    else abiertos.splice(lugar, 1)
+    if (!pendiente) queueMicrotask(acomodar)
+    pendiente = true
   }
 
   // ---------- a still view ----------
